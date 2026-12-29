@@ -1,0 +1,25 @@
+JobFinder finds internships and jobs, scores them against your CV and makes a
+2-page resume for each one. It runs on your own PC and never applies for you.
+
+INSTALL
+1. Right-click the ZIP file and choose "Extract All".
+2. Open the extracted folder and double-click "Install JobFinder".
+   If Windows shows a blue warning, choose "More info", then "Run anyway".
+   If Windows asks for permission, choose "Yes".
+3. Leave it running. It downloads about 6 GB, so it can take up to an hour.
+
+You need 64-bit Windows 10 or 11 and about 12 GB of free disk space. The local
+AI also needs 12 GB of memory; without that, everything else still works.
+
+FIRST USE
+1. When setup ends, Notepad opens cv.md. Replace the example text with your own
+   CV, keep the same headings and line style, and save.
+2. Open JobFinder from the desktop and press "Find jobs".
+
+SEARCHING FOR SOMETHING OTHER THAN OPTICS
+The search is set up for optics and photonics jobs in the US. To change it, open
+portals.yml in the JobFinder folder with Notepad and edit the job titles, places
+and companies. The keywords used for the score are in local-ai\gui\keywords.txt.
+
+Your files are in the JobFinder folder inside your user folder.
+JobFinder is built on career-ops (MIT license, see LICENSE).

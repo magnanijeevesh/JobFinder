@@ -1,0 +1,410 @@
+# What "Find jobs" searches: internships and full-time jobs. The app sorts them by type.
+title_filter:
+  positive:
+    # Optics titles of any type
+    - "stem:optic"
+    - "stem:photonic"
+    - "stem:laser"
+    - "stem:metrolog"
+    - "stem:microscop"
+    - "stem:spectroscop"
+    - "stem:interferomet"
+    - "stem:instrumentation"
+    - "stem:lidar"
+    - "Imaging Engineer"
+    - "Imaging Scientist"
+    - "Imaging Systems"
+    - "Applications Scientist"
+    - "Application Scientist"
+    - "Experimental Physicist"
+    - "Research Scientist"
+    # Internships: also broader technical titles, at the companies listed below
+    - "word:intern + stem:engineer"
+    - "word:intern + stem:opto"
+    - "word:intern + stem:mechanical"
+    - "word:intern + stem:research"
+    - "word:intern + stem:scien"
+    - "word:intern + stem:physic"
+    - "word:intern + stem:imag"
+    - "word:intern + stem:system"
+    - "word:intern + stem:process"
+    - "word:intern + stem:test"
+    - "word:intern + stem:character"
+    - "word:intern + stem:material"
+    - "word:intern + stem:hardware"
+    - "word:intern + stem:algorithm"
+    - "word:intern + stem:quantum"
+    - "word:intern + stem:sens"
+    - "word:intern + stem:phd"
+    - "word:intern + stem:doctora"
+    - "word:intern + stem:graduate"
+    - "word:intern + R&D"
+    - "word:interns + stem:engineer"
+    - "word:interns + stem:opto"
+    - "word:interns + stem:mechanical"
+    - "word:interns + stem:research"
+    - "word:interns + stem:scien"
+    - "word:interns + stem:physic"
+    - "word:interns + stem:imag"
+    - "word:interns + stem:system"
+    - "word:interns + stem:process"
+    - "word:interns + stem:test"
+    - "word:interns + stem:character"
+    - "word:interns + stem:material"
+    - "word:interns + stem:hardware"
+    - "word:interns + stem:algorithm"
+    - "word:interns + stem:quantum"
+    - "word:interns + stem:sens"
+    - "word:interns + stem:phd"
+    - "word:interns + stem:doctora"
+    - "word:interns + stem:graduate"
+    - "word:interns + R&D"
+    - "Internship + stem:engineer"
+    - "Internship + stem:opto"
+    - "Internship + stem:mechanical"
+    - "Internship + stem:research"
+    - "Internship + stem:scien"
+    - "Internship + stem:physic"
+    - "Internship + stem:imag"
+    - "Internship + stem:system"
+    - "Internship + stem:process"
+    - "Internship + stem:test"
+    - "Internship + stem:character"
+    - "Internship + stem:material"
+    - "Internship + stem:hardware"
+    - "Internship + stem:algorithm"
+    - "Internship + stem:quantum"
+    - "Internship + stem:sens"
+    - "Internship + stem:phd"
+    - "Internship + stem:doctora"
+    - "Internship + stem:graduate"
+    - "Internship + R&D"
+    - "Co-op + stem:engineer"
+    - "Co-op + stem:opto"
+    - "Co-op + stem:mechanical"
+    - "Co-op + stem:research"
+    - "Co-op + stem:scien"
+    - "Co-op + stem:physic"
+    - "Co-op + stem:imag"
+    - "Co-op + stem:system"
+    - "Co-op + stem:process"
+    - "Co-op + stem:test"
+    - "Co-op + stem:character"
+    - "Co-op + stem:material"
+    - "Co-op + stem:hardware"
+    - "Co-op + stem:algorithm"
+    - "Co-op + stem:quantum"
+    - "Co-op + stem:sens"
+    - "Co-op + stem:phd"
+    - "Co-op + stem:doctora"
+    - "Co-op + stem:graduate"
+    - "Co-op + R&D"
+    - "word:Coop + stem:engineer"
+    - "word:Coop + stem:opto"
+    - "word:Coop + stem:mechanical"
+    - "word:Coop + stem:research"
+    - "word:Coop + stem:scien"
+    - "word:Coop + stem:physic"
+    - "word:Coop + stem:imag"
+    - "word:Coop + stem:system"
+    - "word:Coop + stem:process"
+    - "word:Coop + stem:test"
+    - "word:Coop + stem:character"
+    - "word:Coop + stem:material"
+    - "word:Coop + stem:hardware"
+    - "word:Coop + stem:algorithm"
+    - "word:Coop + stem:quantum"
+    - "word:Coop + stem:sens"
+    - "word:Coop + stem:phd"
+    - "word:Coop + stem:doctora"
+    - "word:Coop + stem:graduate"
+    - "word:Coop + R&D"
+  negative:
+    - "Technician"
+    - "Operator"
+    - "Sales"
+    - "Account Manager"
+    - "Director"
+    - "Vice President"
+    - "VP"
+    - "Recruiter"
+    - "Manager"
+    - "Perception"
+    - "Planning"
+    - "Foundation Models"
+    - "World Action"
+    - "Undergraduate"
+    - "High School"
+    - "Human Resource"
+    - "Supply Chain"
+    - "Facilities"
+    - "Marketing"
+    - "Finance"
+    - "Accounting"
+    - "Legal"
+    - "Business"
+    - "Compiler"
+    - "Design Verification"
+    - "Frontend"
+    - "Front-end"
+    - "Full Stack"
+    - "Backend"
+    - "Communications Intern"
+    - "Policy"
+    - "Customer Success"
+    - "Talent"
+    - "Software Engineer unless stem:optic | stem:photonic | stem:instrument | stem:metrolog | stem:imag | stem:lidar | stem:laser"
+    - "Machine Learning unless stem:optic | stem:photonic | stem:imag | stem:physic"
+
+# "Search everywhere" looks at thousands of public company boards, so it only takes
+# internships that name an optics or physics subject in the title.
+title_filter_full:
+  positive:
+    - "Student Engineer + stem:optic"
+    - "word:intern + stem:optic"
+    - "word:intern + stem:opto"
+    - "word:intern + stem:photonic"
+    - "word:intern + stem:laser"
+    - "word:intern + stem:metrolog"
+    - "word:intern + stem:microscop"
+    - "word:intern + stem:spectroscop"
+    - "word:intern + stem:lidar"
+    - "word:intern + stem:imaging"
+    - "word:intern + stem:instrumentation"
+    - "word:intern + word:physics"
+    - "word:intern + stem:physicist"
+    - "word:intern + stem:quantum"
+    - "word:intern + stem:plasma"
+    - "word:intern + stem:semiconductor"
+    - "word:intern + stem:nano"
+    - "word:intern + stem:characterization"
+    - "word:intern + stem:lithograph"
+    - "word:intern + stem:sensor"
+    - "word:intern + stem:sensing"
+    - "word:intern + stem:metasurface"
+    - "word:intern + Thin Film"
+    - "word:intern + Light Source"
+    - "word:interns + stem:optic"
+    - "word:interns + stem:opto"
+    - "word:interns + stem:photonic"
+    - "word:interns + stem:laser"
+    - "word:interns + stem:metrolog"
+    - "word:interns + stem:microscop"
+    - "word:interns + stem:spectroscop"
+    - "word:interns + stem:lidar"
+    - "word:interns + stem:imaging"
+    - "word:interns + stem:instrumentation"
+    - "word:interns + word:physics"
+    - "word:interns + stem:physicist"
+    - "word:interns + stem:quantum"
+    - "word:interns + stem:plasma"
+    - "word:interns + stem:semiconductor"
+    - "word:interns + stem:nano"
+    - "word:interns + stem:characterization"
+    - "word:interns + stem:lithograph"
+    - "word:interns + stem:sensor"
+    - "word:interns + stem:sensing"
+    - "word:interns + stem:metasurface"
+    - "word:interns + Thin Film"
+    - "word:interns + Light Source"
+    - "Internship + stem:optic"
+    - "Internship + stem:opto"
+    - "Internship + stem:photonic"
+    - "Internship + stem:laser"
+    - "Internship + stem:metrolog"
+    - "Internship + stem:microscop"
+    - "Internship + stem:spectroscop"
+    - "Internship + stem:lidar"
+    - "Internship + stem:imaging"
+    - "Internship + stem:instrumentation"
+    - "Internship + word:physics"
+    - "Internship + stem:physicist"
+    - "Internship + stem:quantum"
+    - "Internship + stem:plasma"
+    - "Internship + stem:semiconductor"
+    - "Internship + stem:nano"
+    - "Internship + stem:characterization"
+    - "Internship + stem:lithograph"
+    - "Internship + stem:sensor"
+    - "Internship + stem:sensing"
+    - "Internship + stem:metasurface"
+    - "Internship + Thin Film"
+    - "Internship + Light Source"
+    - "Co-op + stem:optic"
+    - "Co-op + stem:opto"
+    - "Co-op + stem:photonic"
+    - "Co-op + stem:laser"
+    - "Co-op + stem:metrolog"
+    - "Co-op + stem:microscop"
+    - "Co-op + stem:spectroscop"
+    - "Co-op + stem:lidar"
+    - "Co-op + stem:imaging"
+    - "Co-op + stem:instrumentation"
+    - "Co-op + word:physics"
+    - "Co-op + stem:physicist"
+    - "Co-op + stem:quantum"
+    - "Co-op + stem:plasma"
+    - "Co-op + stem:semiconductor"
+    - "Co-op + stem:nano"
+    - "Co-op + stem:characterization"
+    - "Co-op + stem:lithograph"
+    - "Co-op + stem:sensor"
+    - "Co-op + stem:sensing"
+    - "Co-op + stem:metasurface"
+    - "Co-op + Thin Film"
+    - "Co-op + Light Source"
+    - "word:Coop + stem:optic"
+    - "word:Coop + stem:opto"
+    - "word:Coop + stem:photonic"
+    - "word:Coop + stem:laser"
+    - "word:Coop + stem:metrolog"
+    - "word:Coop + stem:microscop"
+    - "word:Coop + stem:spectroscop"
+    - "word:Coop + stem:lidar"
+    - "word:Coop + stem:imaging"
+    - "word:Coop + stem:instrumentation"
+    - "word:Coop + word:physics"
+    - "word:Coop + stem:physicist"
+    - "word:Coop + stem:quantum"
+    - "word:Coop + stem:plasma"
+    - "word:Coop + stem:semiconductor"
+    - "word:Coop + stem:nano"
+    - "word:Coop + stem:characterization"
+    - "word:Coop + stem:lithograph"
+    - "word:Coop + stem:sensor"
+    - "word:Coop + stem:sensing"
+    - "word:Coop + stem:metasurface"
+    - "word:Coop + Thin Film"
+    - "word:Coop + Light Source"
+  negative:
+    - "Technician"
+    - "Operator"
+    - "Sales"
+    - "Account Manager"
+    - "Director"
+    - "Vice President"
+    - "VP"
+    - "Recruiter"
+    - "Manager"
+    - "Perception"
+    - "Planning"
+    - "Foundation Models"
+    - "World Action"
+    - "Undergraduate"
+    - "High School"
+    - "Human Resource"
+    - "Supply Chain"
+    - "Facilities"
+    - "Marketing"
+    - "Finance"
+    - "Accounting"
+    - "Legal"
+    - "Business"
+    - "Compiler"
+    - "Design Verification"
+    - "Frontend"
+    - "Front-end"
+    - "Full Stack"
+    - "Backend"
+    - "Communications Intern"
+    - "Policy"
+    - "Customer Success"
+    - "Talent"
+    - "Software Engineer unless stem:optic | stem:photonic | stem:instrument | stem:metrolog | stem:imag | stem:lidar | stem:laser"
+    - "Machine Learning unless stem:optic | stem:photonic | stem:imag | stem:physic"
+
+location_filter:
+  always_allow:
+    - "United States"
+    - "USA"
+  allow:
+    - "United States"
+    - "USA"
+    - "US"
+    - "Remote"
+  block:
+    - "India"
+    - "China"
+    - "Taiwan"
+    - "Korea"
+    - "Japan"
+    - "Singapore"
+    - "Malaysia"
+    - "Thailand"
+    - "Israel"
+    - "Germany"
+    - "United Kingdom"
+    - "Canada"
+
+tracked_companies:
+  - name: KLA
+    keywords: [intern, optical, metrology]
+    careers_url: https://kla.wd1.myworkdayjobs.com/Search
+  - name: Applied Materials
+    keywords: [intern, optical, photonics, metrology]   # over 2,000 openings: ask only for these
+    careers_url: https://amat.wd1.myworkdayjobs.com/External
+  - name: Intel
+    keywords: [intern, photonics, optical, metrology]
+    careers_url: https://intel.wd1.myworkdayjobs.com/External
+  - name: Lumentum
+    careers_url: https://lumentum.wd5.myworkdayjobs.com/LITE
+  - name: Thorlabs
+    careers_url: https://apply.workable.com/thorlabs
+  - name: PsiQuantum
+    careers_url: https://job-boards.greenhouse.io/psiquantum
+  - name: Infleqtion
+    careers_url: https://apply.workable.com/infleqtion
+  - name: Rigetti
+    careers_url: https://jobs.lever.co/rigetti
+  - name: Aeva
+    careers_url: https://jobs.lever.co/aeva
+  - name: Ouster
+    careers_url: https://jobs.ashbyhq.com/ouster
+  - name: Lumotive
+    careers_url: https://jobs.lever.co/lumotive
+  - name: Lumafield
+    careers_url: https://jobs.lever.co/lumafield
+  - name: Formlabs
+    careers_url: https://job-boards.greenhouse.io/formlabs
+  - name: Waymo
+    careers_url: https://job-boards.greenhouse.io/waymo
+  - name: Zoox
+    careers_url: https://jobs.lever.co/zoox
+  - name: Neuralink
+    careers_url: https://job-boards.greenhouse.io/neuralink
+  - name: Intuitive
+    careers_url: https://careers.smartrecruiters.com/intuitive
+  - name: GlobalFoundries
+    keywords: [intern, photonics]
+    careers_url: https://globalfoundries.wd1.myworkdayjobs.com/External
+  - name: Micron
+    keywords: [intern, optical, metrology]
+    careers_url: https://micron.wd1.myworkdayjobs.com/External
+  - name: Alcon
+    keywords: [intern, optical]
+    careers_url: https://alcon.wd5.myworkdayjobs.com/careers_alcon
+  - name: Draper
+    keywords: [intern, optical]
+    careers_url: https://draper.wd5.myworkdayjobs.com/Draper_Careers
+  - name: Lightmatter
+    careers_url: https://job-boards.greenhouse.io/lightmatter
+  - name: Metalenz
+    careers_url: https://jobs.ashbyhq.com/metalenz
+  - name: Voyant Photonics
+    careers_url: https://jobs.ashbyhq.com/voyant-photonics
+  - name: HyperLight
+    careers_url: https://apply.workable.com/hyperlight
+  - name: Neurophos
+    careers_url: https://jobs.ashbyhq.com/neurophos
+  - name: IonQ
+    careers_url: https://job-boards.greenhouse.io/ionq
+  - name: Logiqal
+    careers_url: https://jobs.ashbyhq.com/logiqal
+  - name: SandboxAQ
+    careers_url: https://jobs.ashbyhq.com/sandboxaq
+  - name: Substrate
+    careers_url: https://jobs.ashbyhq.com/substrate
+  - name: Astranis
+    careers_url: https://job-boards.greenhouse.io/astranis
+  - name: Refeyn
+    careers_url: https://job-boards.greenhouse.io/refeyn
