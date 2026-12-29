@@ -7,8 +7,8 @@ set -euo pipefail
 main() {
     local url="https://github.com/magnanijeevesh/JobFinder/releases/latest/download/JobFinder-Setup.zip"
     # These variables are for testing.
-    local target="${JOBFINDER_FOLDER:-$HOME/JobFinder}" package="${JOBFINDER_PACKAGE:-}" needed_gb="${JOBFINDER_AI_MEMORY:-12}"
-    local parts="$HOME/Library/JobFinder" model="qwen3.5:4b" notes=() first_cv=no
+    local target="${JOBFINDER_FOLDER:-$HOME/JobFinder}" package="${JOBFINDER_PACKAGE:-}"
+    local parts="$HOME/Library/JobFinder" notes=() first_cv=no
     local log="$HOME/Library/Logs/JobFinder/install.log"
 
     fail() { printf '\nSetup stopped: %s\n' "$1" >&2; exit 1; }
@@ -34,14 +34,13 @@ main() {
     local node_version=v26.15.1 uv_version=0.14.0 tex_version=v2026.12.04
     local tex_sum=c6b2be2473875aca88d46377b02747ec894e74622179c47c5211841be5be6e73
 
-    echo "JobFinder setup. This downloads about 5 GB and can take 30 to 60 minutes."
+    echo "JobFinder setup. This downloads about 1 GB and can take 10 to 30 minutes."
     mkdir -p "$parts" "$(dirname "$log")"
     : > "$log"
     work="$(mktemp -d)"
-    service="" ollama=""
-    trap '[ -z "$service" ] || kill "$service" 2>/dev/null || true; rm -rf "$work"' EXIT
+    trap 'rm -rf "$work"' EXIT
 
-    step "1 of 7: JobFinder files"
+    step "1 of 6: JobFinder files"
     if [ -z "$package" ]; then package="$work/setup.zip"; fetch "$url" "$package"; fi
     unzip -q "$package" -d "$work" || fail "the downloaded file could not be opened."
     local source="$work/JobFinder-Setup"
@@ -52,10 +51,10 @@ main() {
     ditto "$source" "$target" || fail "the files could not be copied to $target."
     if [ ! -f "$target/cv.md" ]; then first_cv=yes; cp "$target/local-ai/starter/starter-cv.md" "$target/cv.md"; fi
     [ -f "$target/portals.yml" ] || cp "$target/local-ai/starter/starter-search.yml" "$target/portals.yml"
-    [ -f "$target/.env" ] || printf 'OLLAMA_BASE_URL=http://localhost:11434\nOLLAMA_MODEL=%s\n' "$model" > "$target/.env"
+    [ -f "$target/.env" ] || echo 'OLLAMA_BASE_URL=http://localhost:11434' > "$target/.env"
     echo "Copied to $target"
 
-    step "2 of 7: Node.js"
+    step "2 of 6: Node.js"
     if [ "$("$parts/node/bin/node" --version 2>/dev/null)" != "$node_version" ]; then
         fetch "https://nodejs.org/dist/$node_version/node-$node_version-darwin-$node_arch.tar.gz" "$work/node.tar.gz" "$node_sum"
         rm -rf "$parts/node"; mkdir "$parts/node"
@@ -64,7 +63,7 @@ main() {
     export PATH="$parts/node/bin:$PATH"
     echo "Ready."
 
-    step "3 of 7: Python and the window"
+    step "3 of 6: Python and the window"
     if ! "$parts/venv/bin/python" -c 'import PySide6.QtWebEngineWidgets' 2>/dev/null; then
         fetch "https://github.com/astral-sh/uv/releases/download/$uv_version/uv-$uv_arch-apple-darwin.tar.gz" "$work/uv.tar.gz" "$uv_sum"
         tar -xzf "$work/uv.tar.gz" -C "$work"
@@ -76,11 +75,11 @@ main() {
     fi
     echo "Ready."
 
-    step "4 of 7: Job search"
+    step "4 of 6: Job search"
     (cd "$target" && npm ci --no-audit --no-fund --loglevel=error < /dev/null >> "$log" 2>&1) || fail "the job search parts could not be installed. Details are in $log"
     echo "Ready."
 
-    step "5 of 7: Resume maker (LaTeX)"
+    step "5 of 6: Resume maker (LaTeX)"
     local tex_bin="$parts/TinyTeX/bin/universal-darwin"
     if [ ! -x "$tex_bin/lualatex" ]; then
         fetch "https://github.com/rstudio/tinytex-releases/releases/download/$tex_version/TinyTeX-darwin-$tex_version.tar.xz" "$work/tex.tar.xz" "$tex_sum"
@@ -96,47 +95,7 @@ main() {
     if (cd "$work/test" && lualatex -no-shell-escape -interaction=nonstopmode -halt-on-error test.tex < /dev/null >> "$log" 2>&1); then echo "Ready."
     else notes+=("The resume maker failed its test. Details are in $log"); fi
 
-    step "6 of 7: Local AI"
-    local memory=$(( $(sysctl -n hw.memsize) / 1073741824 ))
-    ollama_ready() { curl -fs -m 4 http://127.0.0.1:11434/api/tags > "$work/models"; }
-    find_ollama() {
-        local place
-        for place in /Applications "$HOME/Applications"; do
-            if [ -x "$place/Ollama.app/Contents/Resources/ollama" ]; then echo "$place/Ollama.app/Contents/Resources/ollama"; return; fi
-        done
-        command -v ollama || true
-    }
-    if [ "$memory" -lt "$needed_gb" ]; then
-        notes+=("The local AI was skipped: it needs $needed_gb GB of memory and this Mac has $memory GB. Everything else works without it.")
-    else
-        ollama="$(find_ollama)"
-        if [ -z "$ollama" ] && ! ollama_ready; then
-            local place=/Applications
-            fetch "https://ollama.com/download/Ollama-darwin.zip" "$work/ollama.zip"
-            mkdir "$work/ollama"
-            ditto -xk "$work/ollama.zip" "$work/ollama"
-            codesign --verify --deep --strict "$work/ollama/Ollama.app" || fail "the Ollama download is damaged. Run this again."
-            [ -w "$place" ] || { place="$HOME/Applications"; mkdir -p "$place"; }
-            ditto "$work/ollama/Ollama.app" "$place/Ollama.app"
-            ollama="$(find_ollama)"
-        fi
-        # Its window is not needed: JobFinder starts the AI service by itself.
-        if ! ollama_ready && [ -n "$ollama" ]; then
-            "$ollama" serve < /dev/null >> "$log" 2>&1 &
-            service=$!
-            local i; for i in $(seq 40); do ! ollama_ready || break; sleep 1; done
-        fi
-        if ! ollama_ready; then notes+=("Ollama is not running, so the AI is off. Details are in $log")
-        elif grep -q "\"$model\"" "$work/models"; then echo "Ready."
-        else
-            echo "Downloading the AI model (3.4 GB)..."
-            # Ollama's own download call; it answers when the model is complete.
-            if curl -fsS http://127.0.0.1:11434/api/pull -d "{\"model\":\"$model\",\"stream\":false}" 2>> "$log" | grep -q '"success"'; then echo "Ready."
-            else notes+=("The AI model could not be downloaded. Run this again to retry."); fi
-        fi
-    fi
-
-    step "7 of 7: Application"
+    step "6 of 6: Application"
     local apps=/Applications
     [ -w "$apps" ] || { apps="$HOME/Applications"; mkdir -p "$apps"; }
     [ -z "${JOBFINDER_FOLDER:-}" ] || apps="$target"
@@ -159,7 +118,6 @@ main() {
 PLIST
     { echo '#!/bin/bash'
       printf 'export PATH=%q:%q:"$PATH"\n' "$parts/node/bin" "$tex_bin"
-      [ -z "$ollama" ] || printf 'export JOBFINDER_OLLAMA=%q\n' "$ollama"
       printf 'exec %q %q\n' "$parts/venv/bin/python" "$target/local-ai/gui/desktop.py"
     } > "$bundle/Contents/MacOS/JobFinder"
     chmod +x "$bundle/Contents/MacOS/JobFinder"
@@ -167,6 +125,7 @@ PLIST
 
     printf '\nDone.\n'
     local note; for note in ${notes[@]+"${notes[@]}"}; do echo "- $note"; done
+    echo "AI is optional: in JobFinder, choose Tools > AI Setup."
     if [ "$first_cv" = yes ]; then
         echo; echo "Next: replace the example text in $target/cv.md with your own CV and save it, then open JobFinder."
         [ -n "${JOBFINDER_FOLDER:-}" ] || open -e "$target/cv.md"

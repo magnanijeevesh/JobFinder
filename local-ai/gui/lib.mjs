@@ -112,11 +112,14 @@ function splitItems(text) {
  * keywords in a text: a line that is the only one with a keyword counts for more.
  */
 // How much of each part a resume shows. The main role gets room; nothing else crowds out the rest.
-const SHOW = { mainRole: 6, otherRole: 1, roles: 2, projects: 2, projectLines: 2, skills: 7, skillLength: 210, teaching: 1, presentations: 2, leadership: 3, development: 2 };
+export const SHOW = { mainRole: 6, otherRole: 1, roles: 2, projects: 2, projectLines: 2, skills: 7, skillLength: 210, teaching: 1, presentations: 2, leadership: 3, development: 2 };
 const ORDER = [/summary|profile|objective|about/i, /skill/i, /research|experience|employment|work/i, /education/i, /project/i, /teaching/i, /publication|patent/i, /presentation|talk/i, /leadership|service|volunteer/i, /development|policy|training|certif/i, /award|honor/i];
 
 /** The lines that together cover most of the posting's keywords; the first line always stays. */
 function pick(lines, count, matches) {
+  // Lines an online AI chose for this job, in its order.
+  const wished = lines.filter((b) => b.wish != null).sort((a, b) => a.wish - b.wish);
+  if (wished.length) return wished.slice(0, count);
   const left = [...lines], kept = [], seen = new Set();
   while (left.length && kept.length < count) {
     const value = (b) => matches(b.text).filter((k) => !seen.has(k)).length + matches(b.text).length * 0.3 - b.order * 0.15;
@@ -169,7 +172,8 @@ export function balance(cv, matches) {
     } else if (teaching) for (const e of s.entries) e.bullets = keep(e.bullets, e.bullets.slice(0, SHOW.teaching), line(e));
     else if (s.kind === 'projects') {
       const worth = (e) => new Set([e.org, e.title, ...e.bullets.map((b) => b.text)].flatMap(matches)).size + (e.bullets.length ? 0.5 : 0) - (/in development/i.test(`${e.org} ${e.title}`) ? 2 : 0);
-      const best = [...s.entries].sort((a, b) => worth(b) - worth(a)).slice(0, SHOW.projects);
+      const wish = (e) => Math.min(...e.bullets.map((b) => b.wish ?? Infinity), 1e6);
+      const best = [...s.entries].sort((a, b) => wish(a) - wish(b) || worth(b) - worth(a)).slice(0, SHOW.projects);
       s.entries = keep(s.entries, s.entries.filter((e) => best.includes(e)), (e) => e.org);
       for (const e of s.entries) e.bullets = keep(e.bullets, pick(e.bullets, SHOW.projectLines, matches), line(e));
     } else if (/presentation|talk/i.test(t)) s.items = keep(s.items, s.items.slice(0, SHOW.presentations), (b) => b.text);
@@ -323,6 +327,41 @@ export function positionNumber(link, jd = '') {
   return url.pathname.match(/\/(?:jobs?|requisition|postings?|job_details|[\w-]+)\/([A-Z]{0,4}\d{3,16})(?=[/-]|$)/i)?.[1] ?? '';
 }
 
+/** Whether a text supports a skill: by name, or with all its words in one line ("aligned the optics" for "optical alignment"). */
+const supports = (group, text) => has(group, text) || text.split(/\n/).some((line) => {
+  const there = new Set(words(line).map(stem));
+  return group.some((term) => { const parts = words(term); return parts.length > 1 && parts.every((w) => there.has(stem(w))); });
+});
+
+/**
+ * The same for a strong model, which may use ordinary words of its own. Still
+ * refused: other numbers, stronger verbs, and skills, names or posting words
+ * that the line (or, for posting words, the CV) does not have.
+ */
+export function rewordProblem(original, text, { groups, cv, posting, allowed = '' }) {
+  const base = `${original} ${allowed}`;
+  if (typeof text !== 'string' || text.trim().length < 15) return 'empty';
+  if (/[\\{}\n]/.test(text)) return 'markup';
+  if (text.length > original.length * 1.5 + 40) return 'much longer than cv.md';
+  const own = new Set(numbers(base)), number = numbers(text).find((n) => !own.has(n));
+  if (number) return `the number ${number} is not in this line of cv.md`;
+  const verbs = new Set((base.match(SCOPE) ?? []).map((v) => stem(v.toLowerCase())));
+  const verb = (text.match(SCOPE) ?? []).find((v) => !verbs.has(stem(v.toLowerCase())));
+  if (verb) return `"${verb}" is not in this line of cv.md`;
+  const lines = `${original}\n${allowed.replace(/, /g, '\n')}`;
+  const skill = [...groups, ...[...extractSkills(text)].map((x) => [x])].find((g) => has(g, text) && !supports(g, lines));
+  if (skill) return `"${skill[0]}" is not in this line of cv.md`;
+  const line = new Set(words(base).map(stem)), all = new Set(words(cv).map(stem)), asked = new Set(words(posting).map(stem));
+  const name = [...text.matchAll(/(?<=\S\s)[A-Z][\p{L}\d+#-]+/gu)].map((m) => m[0]).find((w) => words(w).some((x) => !line.has(stem(x))));
+  if (name) return `"${name}" is not in this line of cv.md`;
+  const added = words(text).find((w) => !NEUTRAL.has(w) && !all.has(stem(w)) && asked.has(stem(w)));
+  if (added) return `"${added}" comes from the posting, not from cv.md`;
+  for (const w of ['not', 'no', 'without', 'assisted', 'helped', 'supported', 'contributed', 'co', 'partially', 'familiar', 'basic', 'development']) {
+    if (words(original).includes(w) && !words(text).includes(w)) return `drops "${w}"`;
+  }
+  return null;
+}
+
 /** Your_Name_Resume_Laser-Intern_Company_904: safe on every system and upload form. */
 export function documentName(person, kind, { title, company, number }) {
   const clean = (text, max) => {
@@ -335,7 +374,7 @@ export function documentName(person, kind, { title, company, number }) {
 
 /** A CV, as trimmed for one job, back in the style of cv.md. */
 export function cvMarkdown(cv) {
-  const out = [`# ${cv.name}`, '', ...(cv.headline ? [`**Headline:** ${cv.headline}`] : []), cv.contact.join(' | '), ...(cv.availability ? [`**Availability:** ${cv.availability}`] : [])];
+  const out = [...(cv.name ? [`# ${cv.name}`, ''] : []), ...(cv.headline ? [`**Headline:** ${cv.headline}`] : []), cv.contact.join(' | '), ...(cv.availability ? [`**Availability:** ${cv.availability}`] : [])];
   const list = (items) => items.map((b) => `- ${b.text}`);
   for (const s of cv.sections) {
     if (/^references?$/i.test(s.title) || !(s.text || s.skills.some((k) => k.items.length) || s.entries.length || s.items.length)) continue;
@@ -377,7 +416,7 @@ export function claimProblems(text, { own, posting, groups }) {
     // Interest in the company's own work is not a claim of experience.
     const interest = /\b(?:interest\w*|excit\w+|drawn|eager|keen|learn|look forward|your)\b/i.test(sentence) && !/\b(?:experienced?|skill\w*|expert\w*|proficien\w+|background|I have|I've|my work)\b/i.test(sentence);
     const number = numbers(sentence).find((n) => !(mine ? ownNumbers : allNumbers).has(n));
-    const skill = mine && !interest && groups.find((g) => g.some((t) => t.length > 2) && has(g, sentence) && !has(g, own));
+    const skill = mine && !interest && [...groups, ...[...extractSkills(sentence)].map((x) => [x])].find((g) => g.some((t) => t.length > 2) && has(g, sentence) && !supports(g, own));
     // A name in the middle of a sentence: an employer, school, tool or award.
     const name = [...sentence.matchAll(/(?<=[\p{L}\d,;:'’)] )[A-Z][\p{L}\d+#-]{2,}/gu)].map((m) => m[0]).find((w) => words(w).some((x) => !known.has(stem(x)) && !NEUTRAL.has(x)));
     const problem = mentionsVisa(sentence) ? 'mentions work authorization' : number ? `the number ${number} is not in your CV` : skill ? `"${skill[0]}" is not in your CV` : name && !/^\[?ADD\b/.test(name) ? `"${name}" is not in your CV or the posting` : null;

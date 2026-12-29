@@ -16,6 +16,7 @@ let type = localStorage.getItem('type') ?? 'Internship';
 const VIEWS = { overview: 'Overview', resume: 'Resume', letter: 'Cover letter', questions: 'Questions' };
 let view = 'overview';
 const typed = new Map();   // unsent text, kept while the page redraws
+let useAi = null;   // the box on the Resume tab, once touched
 let state = null, tab = 'todo', selected = null, shown = '', listed = '', localError = '', visibleIds = [];
 const TABS = {
   todo: ['To review', (j) => !j.deleted && !state.statuses.includes(j.status)],
@@ -42,24 +43,34 @@ function bar(id, text) { $(id).hidden = !text; $(id).firstElementChild.textConte
 const tone = (n) => (n >= 75 ? 'good' : n >= 50 ? 'mid' : 'bad');
 const pct = (job) => job.result?.score ?? job.before?.score ?? null;
 
+/** The AI in use: '' means none. */
+function model() {
+  const saved = localStorage.getItem('model');
+  if (saved === '' || state.models.some((m) => m.id === saved)) return saved;
+  return state.defaultModel;
+}
+const modelName = () => state.models.find((m) => m.id === model())?.label.replace(/ \(.*/, '') ?? '';
+const isOnline = () => Boolean(state.ai.services[model()]?.connected);
+function renderModels() {
+  const now = model(), key = JSON.stringify([state.models, now]);
+  if ($('model').dataset.for === key) return;
+  $('model').dataset.for = key;
+  $('model').replaceChildren(...[{ id: '', label: 'None' }, ...state.models].map((m) => el('option', { value: m.id, selected: m.id === now }, m.label)), el('option', { value: 'setup' }, 'AI setup…'));
+}
+
 function render() {
+  renderModels();
   bar('setup', !state.hasCv ? 'cv.md is missing, so resumes and scores are not available yet. Put your CV in cv.md in the JobFinder folder.'
-    : state.models === null ? 'Ollama is not running. You can still make resumes with "No AI".' : '');
+    : '');
   $('tasks').replaceChildren(...state.tasks.map((t) => el('div', { class: 'bar' },
     el('span', {}, `${t.label}: ${t.step} (${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, '0')})${t.waiting ? `, ${t.waiting} waiting` : ''}`),
+    state.pasting.length && /paste the reply/.test(t.step) ? el('button', { onclick: () => { pasteLater = ''; renderPaste(); } }, 'Open') : null,
     el('button', { onclick: () => act('stop', { lane: t.lane }) }, 'Stop'))));
   const running = new Set(state.tasks.map((t) => t.kind));
-  $('scan').disabled = running.has('scan'); $('wide').disabled = running.has('wide'); $('rank').disabled = running.has('rank') || !state.models?.length;
+  $('scan').disabled = running.has('scan'); $('wide').disabled = running.has('wide'); $('rank').hidden = !model() || model() === 'paste'; $('rank').disabled = running.has('rank');
+  renderAi(); renderPaste();
   bar('error', localError || state.error?.text);
   document.documentElement.style.setProperty('--top', `${document.querySelector('main').offsetTop}px`);
-
-  const options = [...(state.models ?? []), ''];
-  if ($('model').dataset.for !== options.join()) {
-    const saved = localStorage.getItem('model');
-    const pick = [saved, state.defaultModel, options[0]].find((m) => m != null && options.includes(m));
-    $('model').dataset.for = options.join();
-    $('model').replaceChildren(...options.map((m) => el('option', { value: m, selected: m === pick }, m || 'No AI')));
-  }
 
   $('tabs').replaceChildren(...Object.entries(TABS).map(([key, [label, test]]) => el('button', {
     'aria-pressed': String(tab === key), onclick: () => { tab = key; selected = null; render(); },
@@ -87,7 +98,7 @@ function render() {
   }
   const job = jobs.find((j) => j.id === selected);
   const working = job && isWorking(job);
-  const key = JSON.stringify([job, working, state.hasCv, view, state.models?.length]);
+  const key = JSON.stringify([job, working, state.hasCv, view, model(), state.models]);
   if (key !== shown) {
     const same = shown && JSON.parse(shown)[0]?.id === job?.id && JSON.parse(shown)[3] === view;
     const top = $('detail').scrollTop, at = document.activeElement, focus = at?.dataset?.field, range = focus && [at.selectionStart, at.selectionEnd];
@@ -122,7 +133,10 @@ function copyButton(getText) {
   return button;
 }
 const running = (job, ...kinds) => state.tasks.some((t) => t.jobId === job.id && kinds.includes(t.kind));
-const noAi = () => (!state.models?.length ? 'The local AI is not available: Ollama is not running or has no model.' : '');
+const setupRow = (text) => el('div', { class: 'row' }, el('button', { onclick: () => openAi() }, 'Set up AI (optional)'), el('small', { class: 'dim' }, text));
+const how = () => (model() === 'paste' ? 'JobFinder prepares the request. You paste it into ChatGPT, Claude or Gemini and paste the reply back.'
+  : isOnline() ? `${modelName()} writes it from your CV and this posting, usually in under two minutes. Both are sent to ${modelName()}; your address, phone and email are not.`
+    : 'The AI on this computer writes it from your CV and this posting. It takes a few minutes and is much weaker than Claude, ChatGPT or Gemini.');
 
 /** Use a PDF you made elsewhere. The app renames its copy and files it like its own. */
 function uploadRow(job, kind, working, applied) {
@@ -148,10 +162,10 @@ function letterView(job, working, applied) {
   const id = `letter-${job.id}-${l?.made ?? 0}`;
   if (!applied) {
     const note = box(`note-${job.id}`, { class: 'short', 'aria-label': 'Anything to mention', placeholder: 'Anything to mention? For example why this company interests you. (optional)' });
-    out.push(note, el('div', { class: 'row' }, el('button', { class: l ? '' : 'primary', disabled: working || !state.hasCv || !state.models?.length, onclick: () => {
-      if (!l || confirm('Write a new letter? It replaces the text below.')) act('letter', { id: job.id, model: $('model').value, note: note.value });
-    } }, l ? 'Write it again' : 'Write cover letter')));
-    out.push(el('p', { class: 'dim' }, noAi() || 'The local AI writes a draft from your CV and this posting. It takes a few minutes. You can also type your own below, or upload a PDF.'));
+    if (!model()) out.push(setupRow('Without AI, type your letter below or upload a PDF.'));
+    else out.push(note, el('div', { class: 'row' }, el('button', { class: l ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => {
+      if (!l || confirm('Write a new letter? It replaces the text below.')) act('letter', { id: job.id, model: model(), note: note.value });
+    } }, l ? 'Write it again' : 'Write cover letter')), el('p', { class: 'dim' }, `${how()} You can also type your own below, or upload a PDF.`));
   }
   if (!job.deleted) out.push(uploadRow(job, 'letter', working, applied));
   if (l?.removed?.length) out.push(el('details', { open: true }, el('summary', {}, `${l.removed.length} AI sentence${l.removed.length > 1 ? 's' : ''} removed`), l.removed.map((x) => el('div', { class: 'change' }, el('p', {}, x.sentence), el('p', { class: 'dim' }, `Reason: ${x.problem}`)))));
@@ -172,7 +186,8 @@ function letterView(job, working, applied) {
 
 function questionsView(job) {
   const writing = running(job, 'ask');
-  const out = [el('p', { class: 'dim' }, 'Paste a question from the application form. The local AI drafts an answer from your CV and this posting. You can then ask for changes, such as "make it shorter".')];
+  const out = [el('p', { class: 'dim' }, 'Paste a question from the application form. The AI drafts an answer from your CV and this posting. You can then ask for changes, such as "make it shorter".')];
+  if (!model()) out.push(setupRow('Answers need an AI.')); else out.push(el('p', { class: 'dim' }, how()));
   for (const c of job.chat ?? []) {
     out.push(el('div', { class: 'said' }, c.q));
     if (!c.a) { out.push(el('div', { class: 'reply dim' }, 'Writing an answer')); continue; }
@@ -183,13 +198,12 @@ function questionsView(job) {
   const id = `ask-${job.id}`;
   const send = async () => {
     const question = field.value;
-    try { localError = ''; await post('ask', { id: job.id, model: $('model').value, question }); typed.delete(id); field.value = ''; } catch (error) { localError = error.message; }
+    try { localError = ''; await post('ask', { id: job.id, model: model(), question }); typed.delete(id); field.value = ''; } catch (error) { localError = error.message; }
     await refresh();
   };
   const field = box(id, { class: 'short', 'aria-label': 'Question', placeholder: 'For example: Why do you want to work here? (max 150 words)', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!writing) send(); } } });
-  out.push(field, el('div', { class: 'row' }, el('button', { class: 'primary', disabled: writing || !state.hasCv, onclick: send }, 'Ask'),
+  out.push(field, el('div', { class: 'row' }, el('button', { class: 'primary', disabled: writing || !state.hasCv || !model(), onclick: send }, 'Ask'),
     job.chat?.length ? el('button', { disabled: writing, onclick: () => { if (confirm('Clear the questions and answers for this job?')) act('clearchat', { id: job.id }); } }, 'Clear') : null));
-  if (noAi()) out.push(el('p', { class: 'mid' }, noAi()));
   out.push(el('p', { class: 'dim' }, 'Check every answer: it goes out under your name. Questions about visa, pay or personal details are left to you.'));
   return out;
 }
@@ -215,12 +229,14 @@ function detail(job, working) {
     label + ({ resume: r, letter: job.letter, questions: job.chat?.length }[key] ? ' ✓' : '')))));
   if (view === 'letter') return [...out, ...letterView(job, working, applied)];
   if (view === 'questions') return [...out, ...questionsView(job)];
-  if (view === 'resume' && !applied && !job.deleted) out.push(el('div', { class: 'row' }, el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => { if (!r?.uploaded || confirm('Make a new resume here? It replaces your uploaded one for this job.')) act('tailor', { id: job.id, model: $('rewordbox')?.checked ? $('model').value : '' }); } }, r ? 'Make resume again' : 'Make resume'),
-    state.models?.length ? el('label', { style: 'margin:0' }, el('input', { id: 'rewordbox', type: 'checkbox', style: 'width:auto' }), ' Let the AI reword lines (slow, usually refused by the fact check)') : null));
+  if (view === 'resume' && !applied && !job.deleted) out.push(el('div', { class: 'row' }, el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => { if (!r?.uploaded || confirm('Make a new resume here? It replaces your uploaded one for this job.')) act('tailor', { id: job.id, model: $('rewordbox')?.checked ? model() : '' }); } }, r ? 'Make resume again' : 'Make resume'),
+    model() ? el('label', { style: 'margin:0' }, el('input', { id: 'rewordbox', type: 'checkbox', style: 'width:auto', checked: useAi ?? (isOnline() || model() === 'paste'), onchange: (e) => { useAi = e.target.checked; } }),
+      isOnline() || model() === 'paste' ? ` Let ${isOnline() ? modelName() : 'the chat website'} choose and word the lines` : ' Let the AI on this computer reword lines (slow, usually refused by the fact check)') : el('button', { onclick: () => openAi() }, 'Set up AI (optional)')));
+  if (view === 'resume' && !applied && !job.deleted && model() && model() !== 'paste' && isOnline()) out.push(el('p', { class: 'dim' }, `Your CV and this posting are sent to ${modelName()}; your address, phone and email are not. Every line is checked against cv.md.`));
   if (view === 'resume' && !job.deleted) out.push(uploadRow(job, 'resume', working, applied));
   if (view === 'resume' && !r) return [...out, el('p', { class: 'dim' }, applied ? 'No resume was made for this job.' : 'No resume yet. It picks and orders the lines of your CV for this job, on 2 pages at most. You can also upload one you made yourself.')];
   if (job.note) out.push(el('p', { class: 'mid' }, job.note));
-  if (job.ai) out.push(el('p', {}, el('b', { class: FIT[job.ai.fit][1] }, `${FIT[job.ai.fit][0]}. `), job.ai.reason, el('br'), el('small', { class: 'dim' }, `Degree asked for, as the AI read it: ${job.ai.level}. Opinion of ${job.ai.model} on this PC; it can be wrong.`)));
+  if (job.ai) out.push(el('p', {}, el('b', { class: FIT[job.ai.fit][1] }, `${FIT[job.ai.fit][0]}. `), job.ai.reason, el('br'), el('small', { class: 'dim' }, `Degree asked for, as the AI read it: ${job.ai.level}. Opinion of ${job.ai.model}; it can be wrong.`)));
   if (job.visa?.length) out.push(el('h3', {}, 'Work authorization: read before applying'), el('ul', {}, job.visa.map((t) => el('li', { class: 'mid' }, t))));
   if (job.flagged) out.push(el('p', { class: 'mid' }, 'This posting contains hidden text or instructions aimed at an AI. Read it carefully.'));
   if (job.history?.length) out.push(el('h3', {}, 'Progress'), el('ul', {}, job.history.map((h) => el('li', {}, `${h.date}: ${h.status}`))));
@@ -267,10 +283,82 @@ function detail(job, working) {
   return out;
 }
 
-$('model').onchange = (e) => localStorage.setItem('model', e.target.value);
+function choose(id) { localStorage.setItem('model', id); useAi = null; $('model').dataset.for = ''; render(); }
+$('model').onchange = (e) => { if (e.target.value === 'setup') { $('model').dataset.for = ''; renderModels(); openAi(); } else choose(e.target.value); };
+
+// ---------- AI setup (optional) ----------
+const KEYS = {
+  claude: ['https://platform.claude.com/settings/keys', 'Paid by use, separate from a Claude subscription.'],
+  openai: ['https://platform.openai.com/api-keys', 'Paid by use, separate from a ChatGPT subscription.'],
+  gemini: ['https://aistudio.google.com/apikey', 'Has a free tier. Google may use what you send on the free tier to improve its products.'],
+};
+const LOCAL = [['qwen3.5:2b', 'about 3 GB, for 8 GB of memory'], ['qwen3.5:4b', 'about 4 GB, for 12 GB of memory'], ['qwen3.5:9b', 'about 7 GB, for 16 GB of memory or more'], ['gemma4:12b', 'about 8 GB, for 16 GB of memory or more'], ['qwen3.5:27b', 'about 18 GB, for 32 GB of memory or more']];
+let aiShown = '', aiSaid = {}, aiBusy = '';
+function openAi() { aiSaid = {}; aiShown = ''; renderAi(true); if (!$('ai').open) $('ai').showModal(); }
+async function aiPost(where, action, body) {
+  aiBusy = where; aiSaid = {}; renderAi();
+  let ok = false;
+  try { await post(action, body); ok = true; } catch (error) { aiSaid = { [where]: error.message }; }
+  aiBusy = '';
+  await refresh();
+  return ok;
+}
+function renderAi(opening) {
+  if (!opening && !$('ai').open) return;
+  const key = JSON.stringify([state.ai, model(), aiSaid, aiBusy, state.tasks.find((t) => t.kind === 'pull')?.step]);
+  if (key === aiShown) return;
+  aiShown = key;
+  const said = (where) => (aiSaid[where] ? el('p', { class: 'bad', role: 'alert' }, aiSaid[where]) : null);
+  const use = (id) => (model() === id ? el('span', { class: 'good' }, 'In use') : el('button', { onclick: () => choose(id) }, 'Use this'));
+  $('ai-online').replaceChildren(...Object.entries(state.ai.services).map(([id, s]) => {
+    const field = el('input', { type: 'password', 'data-ai': id, autocomplete: 'off', placeholder: `${s.name} API key`, 'aria-label': `${s.name} API key`, onkeydown: (e) => { if (e.key === 'Enter') connectKey(); } });
+    field.value = document.querySelector(`[data-ai="${id}"]`)?.value ?? '';
+    const connectKey = async () => { if (await aiPost(id, 'aikey', { service: id, key: field.value })) choose(id); };
+    return el('section', {}, el('h3', {}, s.name), s.connected
+      ? el('div', { class: 'row' }, use(id), el('select', { 'aria-label': `${s.name} model`, onchange: (e) => aiPost(id, 'aimodel', { service: id, model: e.target.value }) }, s.models.map((m) => el('option', { value: m.id, selected: m.id === s.model }, m.name))),
+        el('button', { onclick: () => { if (confirm(`Remove the ${s.name} key from this computer?`)) aiPost(id, 'aioff', { service: id }); } }, 'Remove key'))
+      : el('div', { class: 'row' }, field, el('button', { disabled: Boolean(aiBusy), onclick: connectKey }, aiBusy === id ? 'Checking' : 'Connect'), el('a', { class: 'btn', href: KEYS[id][0], target: '_blank', rel: 'noopener noreferrer' }, 'Get a key')),
+    el('small', { class: 'dim' }, KEYS[id][1]), said(id));
+  }));
+  $('ai-paste').replaceChildren(use('paste'));
+  const { local, installed, memory } = state.ai, pull = state.tasks.find((t) => t.kind === 'pull');
+  const pick = el('select', { 'aria-label': 'Model to download' }, LOCAL.filter(([m]) => !local?.includes(m)).map(([m, about]) => el('option', { value: m }, `${m}: ${about}`)), el('option', { value: 'other' }, 'Another model by name…'));
+  $('ai-local').replaceChildren(...[
+    local ? el('p', { class: 'dim' }, `Ollama is running. This computer has ${memory} GB of memory.`)
+      : installed ? el('div', { class: 'row' }, 'Ollama is installed but not running.', el('button', { onclick: () => aiPost('local', 'startollama') }, 'Start Ollama'))
+        : el('div', { class: 'row' }, el('a', { class: 'btn', href: 'https://ollama.com/download', target: '_blank', rel: 'noopener noreferrer' }, 'Get Ollama'), el('small', { class: 'dim' }, 'Install it from its page, open it once, then come back here to download a model.')),
+    ...(local ?? []).map((m) => el('div', { class: 'row' }, m, use(m))),
+    pull ? el('div', { class: 'row' }, el('span', { role: 'status' }, `${pull.label}: ${pull.step}`), el('button', { onclick: () => act('stop', { lane: 'download' }) }, 'Stop'))
+      : local ? el('div', { class: 'row' }, pick, el('button', { onclick: () => { const name = pick.value === 'other' ? prompt('Name of the model, as shown on ollama.com/library:') : pick.value; if (name) aiPost('local', 'pull', { model: name }); } }, 'Download')) : null,
+    said('local') ?? (state.error?.text.startsWith('Downloading') ? el('p', { class: 'bad' }, state.error.text) : null)].filter(Boolean));
+}
+$('ai-none').onclick = () => { choose(''); $('ai').close(); };
+$('ai-close').onclick = () => $('ai').close();
+
+// ---------- a chat website, by copy and paste ----------
+let pasteShown = '', pasteLater = '';
+function renderPaste() {
+  const wait = state.pasting[0], dialog = $('paste');
+  if (!wait) { if (dialog.open) dialog.close(); pasteShown = pasteLater = ''; return; }
+  if (pasteShown !== wait.id) {
+    pasteShown = wait.id;
+    $('paste-title').textContent = wait.title;
+    $('paste-text').value = ''; $('paste-error').textContent = '';
+    const copy = copyButton(() => wait.prompt);
+    copy.className = 'primary';
+    $('paste-copy').replaceChildren(copy, ...[['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/app']].map(([name, href]) => el('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, `Open ${name}`)));
+  }
+  if (!dialog.open && pasteLater !== wait.id && !document.querySelector('dialog[open]')) dialog.showModal();
+}
+$('paste').oncancel = () => { pasteLater = pasteShown; };
+$('paste-later').onclick = () => { pasteLater = pasteShown; $('paste').close(); };
+$('paste-use').onclick = async () => {
+  try { $('paste-error').textContent = ''; await post('pasted', { id: pasteShown, text: $('paste-text').value }); $('paste').close(); } catch (error) { $('paste-error').textContent = error.message; }
+  refresh();
+};
 $('scan').onclick = () => act('scan');
 $('wide').onclick = () => act('wide');
-$('rank').onclick = () => act('rank', { model: $('model').value, ids: visibleIds });
+$('rank').onclick = () => { if (!isOnline() || confirm(`Send up to 25 of these postings, with your CV summary, skills and education, to ${modelName()}? Each posting is one request.`)) act('rank', { model: model(), ids: visibleIds }); };
 $('dismiss').onclick = () => act('dismiss');
 $('add').onclick = () => { $('f-error').textContent = ''; $('dialog').showModal(); };
 $('f-cancel').onclick = () => $('dialog').close();

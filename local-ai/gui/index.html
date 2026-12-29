@@ -47,16 +47,17 @@ textarea.short { min-height: 80px; } textarea.tall { min-height: 380px; margin-t
 ul { margin: 4px 0; padding-left: 20px; } .empty { padding: 32px 16px; color: var(--dim); }
 dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .45); } label { display: block; margin: 10px 0; } dialog label input { width: 100%; }
+#ai, #paste { width: min(680px, 94vw); } #ai h2 { font-size: 16px; margin-top: 22px; } #ai h2:first-child { font-size: 18px; margin-top: 0; } #ai h3 { margin: 12px 0 0; } #ai .row { margin: 6px 0; } #ai input { flex: 1; min-width: 200px; } #ai select { max-width: 100%; }
 @media (max-width: 800px) { main { display: block; height: auto; } #left { border-right: 0; } }
 </style>
 </head>
 <body>
 <header>
   <h1>JobFinder</h1>
-  <label class="dim" style="margin:0">Local AI <select id="model"></select></label>
+  <label class="dim" style="margin:0">AI <select id="model"></select></label>
   <button id="scan" title="Reads public internship lists and the companies in portals.yml. A few minutes.">Find jobs</button>
   <button id="wide" title="Reads thousands of public company job boards, large and small. Runs in the background for an hour or more.">Search everywhere</button>
-  <button id="rank" title="The AI on this PC compares up to 25 of the jobs shown with your CV.">AI: check fit</button>
+  <button id="rank" title="The chosen AI compares up to 25 of the jobs shown with your CV." hidden>AI: check fit</button>
   <button id="add" class="primary">Add a job</button>
 </header>
 <div class="bar" id="setup" hidden><span></span></div>
@@ -75,6 +76,29 @@ dialog::backdrop { background: rgb(0 0 0 / .45); } label { display: block; margi
   <label>Description (needed for LinkedIn; otherwise read from the link)<textarea id="f-description"></textarea></label>
   <p class="bad" id="f-error" role="alert"></p>
   <div class="row"><button id="f-save" class="primary">Add job</button><button id="f-cancel">Cancel</button></div>
+</dialog>
+<dialog id="ai" aria-labelledby="ai-title">
+  <h2 id="ai-title">AI setup (optional)</h2>
+  <p>Finding jobs, keyword scores, resumes, PDFs and tracking work without AI. An AI can also write cover letters and answers, word your resume for a job, and check how well postings fit.</p>
+  <h2>Online: best writing</h2>
+  <p class="dim">When you ask for a text, your CV and that posting are sent to the service. Your address, phone and email are not. Keys are kept in your user profile on this computer, so do not add one on an account you share.</p>
+  <div id="ai-online"></div>
+  <h2>No key: copy and paste</h2>
+  <p class="dim">Works with a normal ChatGPT, Claude or Gemini account, also a free one. JobFinder prepares the request, you paste it into the website and paste the reply back.</p>
+  <div id="ai-paste" class="row"></div>
+  <h2>On this computer: private</h2>
+  <p class="dim">Free, and nothing leaves this computer. Small models are slow without a graphics card and write much weaker letters.</p>
+  <div id="ai-local"></div>
+  <div class="row"><button id="ai-close" class="primary">Done</button><button id="ai-none">Use no AI</button></div>
+</dialog>
+<dialog id="paste" aria-labelledby="paste-head">
+  <h2 id="paste-head">Use a chat website</h2>
+  <p id="paste-title" class="dim"></p>
+  <p>1. Copy the request and paste it into a new chat. It contains your CV without your address, phone and email.</p>
+  <div id="paste-copy" class="row"></div>
+  <label>2. Paste the whole reply here<textarea id="paste-text"></textarea></label>
+  <p class="bad" id="paste-error" role="alert"></p>
+  <div class="row"><button id="paste-use" class="primary">Use this reply</button><button id="paste-later">Later</button></div>
 </dialog>
 <script src="/app.js"></script>
 </body>

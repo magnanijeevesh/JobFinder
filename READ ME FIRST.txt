@@ -1,21 +1,25 @@
 JobFinder finds internships and jobs, scores them against your CV and makes a
 2-page resume, cover letter and form answers for the ones you choose. It runs on
-your own PC and never applies for you.
+your own PC and never applies for you. AI is optional.
 
 INSTALL
 1. Right-click the ZIP file and choose "Extract All".
 2. Open the extracted folder and double-click "Install JobFinder".
    If Windows shows a blue warning, choose "More info", then "Run anyway".
    If Windows asks for permission, choose "Yes".
-3. Leave it running. It downloads about 6 GB, so it can take up to an hour.
+3. Leave it running. It downloads about 2 GB and can take up to 40 minutes.
 
-You need 64-bit Windows 10 or 11 and about 12 GB of free disk space. The local
-AI also needs 12 GB of memory; without that, everything else still works.
+You need 64-bit Windows 10 or 11 and about 6 GB of free disk space.
 
 FIRST USE
 1. When setup ends, Notepad opens cv.md. Replace the example text with your own
    CV, keep the same headings and line style, and save.
 2. Open JobFinder from the desktop and press "Find jobs".
+
+OPTIONAL AI
+In JobFinder, choose Tools > AI Setup to connect Claude, ChatGPT or Gemini, to
+use a chat website by copy and paste, or to run a small AI on your own PC.
+Everything except AI writing works without this.
 
 SEARCHING FOR SOMETHING OTHER THAN OPTICS
 The search is set up for optics and photonics jobs in the US. To change it, open

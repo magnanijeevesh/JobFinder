@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PORT = int(os.environ.get("JOBFINDER_PORT", "4747"))
 ADDRESS = f"http://127.0.0.1:{PORT}"
-BUILD = 4
+BUILD = 5
 MAC = sys.platform == "darwin"
 
 
@@ -67,6 +67,7 @@ class Window(QMainWindow):
             self.view.settings().setAttribute(getattr(QWebEngineSettings.WebAttribute, option), True)
         self.setCentralWidget(self.view)
         self.view.load(QUrl(ADDRESS))
+        self.menuBar().addMenu("&Tools").addAction("AI Setup (Optional)…", lambda: self.view.page().runJavaScript("openAi()"))
 
     def save(self, download):
         folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
@@ -78,9 +79,10 @@ class Window(QMainWindow):
 
 
 def start_ollama():
-    """On a Mac, start the AI service when it is not running. Returns it, to stop it again later."""
-    program = os.environ.get("JOBFINDER_OLLAMA")
-    if not program or not os.path.exists(program):
+    """On a Mac, start the optional AI service if it is installed but not running. Returns it, to stop it again later."""
+    places = [Path(base) / "Ollama.app/Contents/Resources/ollama" for base in ("/Applications", Path.home() / "Applications")]
+    program = next((str(p) for p in places if p.exists()), None) if MAC else None
+    if not program:
         return None
     try:
         urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2).close()

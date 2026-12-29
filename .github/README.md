@@ -1,7 +1,7 @@
 # JobFinder
 
 Finds internships and jobs, scores them against your CV and makes a 2-page resume
-for each one, on your own Mac or Windows PC with a local AI. It never applies for you.
+for each one, on your own Mac or Windows PC. AI is optional. It never applies for you.
 
 ## Install with one line
 
@@ -17,13 +17,12 @@ curl -fsSL https://github.com/magnanijeevesh/JobFinder/releases/latest/download/
 irm https://github.com/magnanijeevesh/JobFinder/releases/latest/download/install.ps1 | iex
 ```
 
-Setup downloads 5 to 6 GB and can take up to an hour. If Windows asks for permission,
+Setup downloads 1 to 2 GB and can take up to 40 minutes. If Windows asks for permission,
 choose Yes. Run the same line again to update; your CV, search settings, job list and
 resumes are not touched.
 
-It installs what is missing: Node.js, Python, LaTeX and Ollama with the `qwen3.5:4b`
-model. On a Mac these go into `~/Library/JobFinder`, apart from Ollama. Allow about 12 GB of disk space. The local AI needs 12 GB of
-memory and is skipped on smaller computers; everything else still works.
+It installs what is missing: Node.js, Python and LaTeX. On a Mac these go into
+`~/Library/JobFinder`. AI is not installed; see [below](#optional-ai).
 
 ## First use
 
@@ -41,15 +40,14 @@ job titles, places and companies in `portals.yml`, and the score keywords in
 - **Find jobs** reads public internship lists and the companies in `portals.yml`.
 - **Search everywhere** checks the public job boards of thousands of companies. It
   runs in the background for an hour or more.
-- **AI: check fit** asks the local AI how well each posting matches your CV.
 - Internships, full-time jobs and postdocs are listed separately, with a keyword
   score and a note when a posting mentions visa or citizenship rules.
 
 **Prepare**, only for the jobs you choose and only when you press the button
 - **Resume** picks and orders the lines of your own CV for the job and makes a PDF of
-  at most 2 pages.
-- **Cover letter** writes a draft with the local AI. You edit it, then make the PDF.
-- **Questions** is a chat for application forms. Paste a question such as "Why do you
+  at most 2 pages. With an online AI, it can also word the lines for the job.
+- **Cover letter** makes the PDF from your text, or from a draft an AI writes and you edit.
+- **Questions** (needs AI) is a chat for application forms. Paste a question such as "Why do you
   want to work here?" and get a draft answer, then ask for changes.
 - PDFs are named after you, the position, the company and its position number, for
   example `Your_Name_Resume_Laser-Intern_Company_904.pdf`.
@@ -63,16 +61,30 @@ job titles, places and companies in `portals.yml`, and the score keywords in
 - Set the status as you hear back: Responded, Assessment, Interview, Offer or Rejected.
   Each change is dated. Rejected jobs move to **Deleted**; their files are kept.
 
-## About the AI
+## Optional AI
 
-The AI runs on your computer through Ollama. Letters and answers are checked against your CV:
-sentences with numbers, skills or names that are not there are removed from letters and
-marked in answers. The check does not catch everything, so read every draft before you
-send it. Questions about visa, pay or personal details are left to you. Writing takes
-one to several minutes on a PC without a graphics card.
+Finding jobs, scores, resumes, PDFs and tracking work without it. AI adds cover letter
+drafts, answers, better worded resumes and **AI: check fit**, which compares postings with
+your CV. Open **Tools > AI Setup (Optional)** and choose one:
 
-Your CV and job list stay on your computer. The internet is used to find and read postings
-and to download the parts listed above.
+| Choice | Cost | Good to know |
+|---|---|---|
+| **Claude, ChatGPT or Gemini** with an API key | Paid by use; Gemini has a free tier | Best writing. A chat subscription does not include an API key |
+| **Chat website** by copy and paste | Your normal account, also a free one | JobFinder prepares the request, you paste the reply back |
+| **On this computer** with [Ollama](https://ollama.com/download) | Free | Private, but slow without a graphics card, and small models write weaker letters |
+
+Online, your CV and the posting are sent to the service you chose, only when you ask for a
+text. Your address, phone and email are left out. Google may use what is sent on its free
+tier to improve its products. Your key is stored in your user profile on your computer,
+not in the JobFinder folder.
+
+Every AI text is checked against your CV. Numbers, skills, names and stronger claims that
+are not there are sent back for correction, removed or marked. The check does not catch
+everything, so read every draft before you send it. Questions about visa, pay or personal
+details are left to you.
+
+Without an online AI, your CV and job list stay on your computer. The internet is used to
+find and read postings and to download the parts listed above.
 
 ## Credits
 

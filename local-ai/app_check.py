@@ -36,27 +36,32 @@ def show(window):
     job = post("add", {"company": "Test Company", "title": "Optical Intern", "description": POSTING, "url": ""})["id"]
     post("tailor", {"id": job, "model": ""})
     post("letterpdf", {"id": job, "text": LETTER})
+    model = os.environ.get("JOBFINDER_TEST_MODEL")
+    if model:
+        for _ in range(60):  # the window starts Ollama by itself
+            if desktop.state()["ai"]["local"] is not None:
+                break
+            time.sleep(1)
+        post("pull", {"model": model})
     started = time.time()
 
     def wait():
         state = desktop.state()
         found = next(j for j in state["jobs"] if j["id"] == job)
         result, letter = found.get("result") or {}, found.get("letter") or {}
-        if state["error"] or time.time() - started > 240:
+        if state["error"] or time.time() - started > 600:
             print("FAILED", state["error"], "resume", bool(result), "letter", letter.get("pages"))
             return window.close()
-        if not (result and letter.get("pages")):
+        if not (result and letter.get("pages")) or (model and model not in (state["ai"]["local"] or [])):
             return QTimer.singleShot(1000, wait)
         print("resume", result["pages"], "pages", result["checks"])
-        print("letter", letter["pages"], "page;", found["files"], "models", state["models"])
+        print("letter", letter["pages"], "page;", found["files"], "models", state["ai"]["local"])
         window.view.page().runJavaScript("document.querySelectorAll('.job').length", lambda n: finish(n, result))
 
     def finish(rows, result):
         window.grab().save(sys.argv[1])
         print("jobs shown", rows)
-        ai = bool(desktop.state()["models"]) or not os.environ.get("JOBFINDER_EXPECT_AI")
-        print("AI model found" if ai else "FAILED: no AI model")
-        if rows and ai and all(c["ok"] for c in result["checks"]):
+        if rows and all(c["ok"] for c in result["checks"]):
             passed.append(True)
         window.close()
 
