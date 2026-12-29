@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PORT = int(os.environ.get("JOBFINDER_PORT", "4747"))
 ADDRESS = f"http://127.0.0.1:{PORT}"
-BUILD = 2
+BUILD = 3
 
 
 def state():
@@ -69,7 +69,7 @@ class Window(QMainWindow):
 
     def save(self, download):
         folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
-        name, _ = QFileDialog.getSaveFileName(self, "Save resume", str(Path(folder) / download.downloadFileName()))
+        name, _ = QFileDialog.getSaveFileName(self, "Save PDF", str(Path(folder) / download.downloadFileName()))
         if name:
             download.setDownloadDirectory(str(Path(name).parent))
             download.setDownloadFileName(Path(name).name)
@@ -107,7 +107,7 @@ def main():
     try:
         running = state()
         if running and running.get("build") != BUILD:
-            raise RuntimeError("An older JobFinder is still open. Close its black window, then open JobFinder again.")
+            raise RuntimeError("An older JobFinder is still open. Close its window, then open JobFinder again.")
         if not running:
             server = start_server()
     except RuntimeError as error:

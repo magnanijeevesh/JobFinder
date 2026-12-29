@@ -1,5 +1,6 @@
 JobFinder finds internships and jobs, scores them against your CV and makes a
-2-page resume for each one. It runs on your own PC and never applies for you.
+2-page resume, cover letter and form answers for the ones you choose. It runs on
+your own PC and never applies for you.
 
 INSTALL
 1. Right-click the ZIP file and choose "Extract All".

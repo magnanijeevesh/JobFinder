@@ -225,6 +225,94 @@ export function rewriteProblem(original, text, groups, allowed = '') {
   return null;
 }
 
+// ---------- files ----------
+/** The employer's number for the position: from the posting's text, else from its link. */
+export function positionNumber(link, jd = '') {
+  const said = jd.match(/\b(?:job|req(?:uisition)?|position|posting|vacancy)\s*(?:id|number|no\.?|#|code|req(?:uisition)?(?:\s*id)?)\s*[:#]?\s*([A-Z]{0,4}[-_]?\d[\w-]{1,15})/i);
+  if (said) return said[1];
+  let url;
+  try { url = new URL(link); } catch { return ''; }
+  if (/\.myworkdayjobs\.com$/.test(url.hostname)) return url.pathname.match(/_([A-Z]{0,5}[-_]?\d[\w-]*)\/?$/i)?.[1].replace(/-\d$/, '') ?? '';
+  for (const key of ['jobId', 'job_id', 'gh_jid', 'reqId', 'requisitionId']) if (/^[\w-]{2,16}$/.test(url.searchParams.get(key) ?? '')) return url.searchParams.get(key);
+  return url.pathname.match(/\/(?:jobs?|requisition|postings?|job_details|[\w-]+)\/([A-Z]{0,4}\d{3,16})(?=[/-]|$)/i)?.[1] ?? '';
+}
+
+/** Your_Name_Resume_Laser-Intern_Company_904: safe on every system and upload form. */
+export function documentName(person, kind, { title, company, number }) {
+  const clean = (text, max) => {
+    const all = String(text ?? '').normalize('NFKD').replace(/[^\w\s-]/g, ' ').trim().split(/[\s_-]+/).filter(Boolean);
+    while (all.length > 1 && all.join('-').length > max) all.pop();
+    return all.join('-').slice(0, max);
+  };
+  return [clean(person, 30).replace(/-/g, '_'), kind, clean(title, 45), clean(company, 20), clean(number, 16)].filter(Boolean).join('_');
+}
+
+/** A CV, as trimmed for one job, back in the style of cv.md. */
+export function cvMarkdown(cv) {
+  const out = [`# ${cv.name}`, '', cv.contact.join(' | ')];
+  const list = (items) => items.map((b) => `- ${b.text}`);
+  for (const s of cv.sections) {
+    if (/^references?$/i.test(s.title) || !(s.text || s.skills.some((k) => k.items.length) || s.entries.length || s.items.length)) continue;
+    out.push('', `## ${s.title}`, '');
+    if (s.text) out.push(s.text);
+    for (const k of s.skills) if (k.items.length) out.push(`- ${k.category ? `**${k.category}:** ` : ''}${joinItems(k.items)}`);
+    for (const e of s.entries) out.push(`### ${[e.org, e.location].filter(Boolean).join(' -- ')}`, '', ...(e.title ? [`**${e.title}**`] : []), ...(e.dates ? [e.dates] : []), '', ...list(e.bullets), '');
+    out.push(...list(s.items));
+  }
+  return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
+}
+
+// ---------- cover letters and answers ----------
+/** Questions only the candidate may answer: never handed to the model. */
+export const personalQuestion = (text) => /\b(?:visa|sponsor(?:ship|ed)?|work authori[sz]ation|(?:legally )?authori[sz]ed to work|right to work|citizen(?:ship)?|green card|permanent resident|immigration|nationality|gender|pronouns?|race(?! condition)|ethnicity|disabilit(?:y|ies)|veteran|criminal|salary|compensation expectations?|date of birth)\b/i.test(text) || IMMIGRATION.test(text);
+const IMMIGRATION = /\b(?:F-?1|J-?1|H-?1B|OPT|CPT|EAD)\b/;
+const mentionsVisa = (text) => /\b(?:visa|sponsorship|work authori[sz]ation|authori[sz]ed to work|citizen(?:ship)?|green card|permanent resident|immigration)\b/i.test(text) || IMMIGRATION.test(text);
+
+/** A leading role the CV line about the same work does not give: "led" where it says "built". */
+const LEADING = /\b(?:led|lead|leading|headed|directed|managed|managing|supervised|founded|pioneered|spearheaded|oversaw|solely|single-handedly)\b/i;
+function upgradedRole(sentence, own) {
+  const verb = sentence.match(LEADING)?.[0];
+  if (!verb) return null;
+  const about = (text) => new Set(words(text).filter((w) => w.length > 3 && !NEUTRAL.has(w) && !LEADING.test(w)).map(stem));
+  const topic = about(sentence);
+  let best = '', most = 1;
+  for (const line of own.split(/\n|;/)) { const n = [...about(line)].filter((w) => topic.has(w)).length; if (n > most) [best, most] = [line, n]; }
+  return LEADING.test(best) ? null : verb;
+}
+
+/** Sentences of a draft that say something neither the CV nor the posting supports. */
+export function claimProblems(text, { own, posting, groups }) {
+  const ownNumbers = new Set(numbers(own)), allNumbers = new Set([...ownNumbers, ...numbers(posting)]);
+  // Without dots too, so "Ph.D." also covers "PhD".
+  const known = new Set(words(`${own} ${posting} ${own.replace(/\./g, '')}`).map(stem));
+  const out = [];
+  for (const sentence of text.split(/\n+|(?<=[.!?])(?<!\b(?:Ph\.D|M\.Sc|B\.Sc|Prof|Dr)\.)\s+(?=["“(\[]?[A-Z])/).map((x) => x.trim()).filter(Boolean)) {
+    const mine = /\b(?:I|my)\b/i.test(sentence);
+    // Interest in the company's own work is not a claim of experience.
+    const interest = /\b(?:interest\w*|excit\w+|drawn|eager|keen|learn|look forward|your)\b/i.test(sentence) && !/\b(?:experienced?|skill\w*|expert\w*|proficien\w+|background|I have|I've|my work)\b/i.test(sentence);
+    const number = numbers(sentence).find((n) => !(mine ? ownNumbers : allNumbers).has(n));
+    const skill = mine && !interest && groups.find((g) => g.some((t) => t.length > 2) && has(g, sentence) && !has(g, own));
+    // A name in the middle of a sentence: an employer, school, tool or award.
+    const name = [...sentence.matchAll(/(?<=[\p{L}\d,;:'’)] )[A-Z][\p{L}\d+#-]{2,}/gu)].map((m) => m[0]).find((w) => words(w).some((x) => !known.has(stem(x)) && !NEUTRAL.has(x)));
+    const problem = mentionsVisa(sentence) ? 'mentions work authorization' : number ? `the number ${number} is not in your CV` : skill ? `"${skill[0]}" is not in your CV` : name && !/^\[?ADD\b/.test(name) ? `"${name}" is not in your CV or the posting` : null;
+    const role = !problem && mine && upgradedRole(sentence, own);
+    if (problem) out.push({ sentence, problem });
+    // Worth a look, but not certainly wrong.
+    else if (role) out.push({ sentence, problem: `your CV does not say "${role}" about this work`, doubt: true });
+  }
+  return out;
+}
+
+/** The letter in the look of the resume. The text is plain paragraphs. */
+export function renderLetter(template, cv, { company, date, text }) {
+  const head = template.slice(0, template.indexOf('\\begin{document}')).replace(/^%.*\r?\n/gm, '').replaceAll('{{NAME}}', esc(cv.name))
+    .replace('[10pt,', '[11pt,').replace('margin=0.7in', 'margin=1in').replace('- Resume}', '- Cover Letter}');
+  const paragraphs = text.trim().split(/\n\s*\n/).map((p) => esc(p.replace(/\s*\n\s*/g, ' ').trim())).filter(Boolean);
+  // Named spaces: the fact check would read "9pt" beside a word as a claim.
+  return `${head}\\newcommand{\\blockgap}{\\par\\vspace{12pt}}\n\\newcommand{\\paragraphgap}{\\par\\vspace{9pt}}\n\\begin{document}\n\n\\begin{center}\n  {\\LARGE\\bfseries ${esc(cv.name)}}\\par\\vspace{3pt}\n  ${cv.contact.map(contactTex).join(' | ')}\n\\end{center}\n\\blockgap\n\n`
+    + `${esc(date)}\\blockgap\n${esc(company)}\\blockgap\n\n${paragraphs.join('\\paragraphgap\n\n')}\\par\n\n\\end{document}\n`;
+}
+
 // ---------- LaTeX ----------
 const MATH = { '→': '\\rightarrow', '←': '\\leftarrow', '≥': '\\geq', '≤': '\\leq', '≈': '\\approx', '∼': '\\sim', '−': '-', '∞': '\\infty', '√': '\\surd', '∇': '\\nabla', '∂': '\\partial',
   'α': '\\alpha', 'β': '\\beta', 'γ': '\\gamma', 'δ': '\\delta', 'ε': '\\epsilon', 'η': '\\eta', 'θ': '\\theta', 'κ': '\\kappa', 'λ': '\\lambda', 'μ': '\\mu', 'π': '\\pi', 'ρ': '\\rho', 'σ': '\\sigma', 'τ': '\\tau', 'φ': '\\phi', 'χ': '\\chi', 'ω': '\\omega', 'Δ': '\\Delta', 'Ω': '\\Omega' };

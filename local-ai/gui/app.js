@@ -13,6 +13,9 @@ function el(tag, props = {}, ...children) {
 const TYPES = { Internship: 'Internships', Job: 'Full-time', Postdoc: 'Postdocs', all: 'All' };
 const FIT = { good: ['AI: good fit', 'good', 0], possible: ['AI: possible', 'mid', 1], poor: ['AI: poor fit', 'bad', 3] };
 let type = localStorage.getItem('type') ?? 'Internship';
+const VIEWS = { overview: 'Overview', resume: 'Resume', letter: 'Cover letter', questions: 'Questions' };
+let view = 'overview';
+const typed = new Map();   // unsent text, kept while the page redraws
 let state = null, tab = 'todo', selected = null, shown = '', listed = '', localError = '', visibleIds = [];
 const TABS = {
   todo: ['To review', (j) => !j.deleted && !state.statuses.includes(j.status)],
@@ -55,7 +58,7 @@ function render() {
     const saved = localStorage.getItem('model');
     const pick = [saved, state.defaultModel, options[0]].find((m) => m != null && options.includes(m));
     $('model').dataset.for = options.join();
-    $('model').replaceChildren(...options.map((m) => el('option', { value: m, selected: m === pick }, m || 'No AI (reorder only)')));
+    $('model').replaceChildren(...options.map((m) => el('option', { value: m, selected: m === pick }, m || 'No AI')));
   }
 
   $('tabs').replaceChildren(...Object.entries(TABS).map(([key, [label, test]]) => el('button', {
@@ -71,28 +74,103 @@ function render() {
   const order = (j) => (j.passed ? 100 : 0) + (FIT[j.ai?.fit]?.[2] ?? 2) * 10 + (j.onTopic ? 0 : 5);
   const weight = (j) => (pct(j) ?? -1) * Math.min(1, j.keywordCount / 6);
   if (tab === 'todo') jobs.sort((a, b) => order(a) - order(b) || weight(b) - weight(a));
+  if (tab === 'applied') jobs.sort((a, b) => (b.appliedOn ?? '').localeCompare(a.appliedOn ?? ''));
   visibleIds = jobs.map((j) => j.id);
   if (!jobs.some((j) => j.id === selected)) selected = jobs[0]?.id ?? null;
   const listKey = JSON.stringify([jobs, selected, tab, type, state.tasks.map((t) => t.jobId), state.queued]);
   if (listKey !== listed) {
     listed = listKey;
     const focus = document.activeElement?.dataset?.job;
-    $('list').replaceChildren(...(jobs.length ? jobs.map(jobRow) : [el('p', { class: 'empty' }, { todo: 'Nothing here yet. Press "Add a job" to paste a link, or "Find jobs" to search.', applied: 'Jobs you mark as applied are kept here with their description and resume.', deleted: 'Nothing deleted.' }[tab])]));
+    const counts = state.statuses.map((v) => [v, state.jobs.filter((j) => j.status === v).length]).filter(([, n]) => n);
+    $('list').replaceChildren(...(tab === 'applied' && counts.length ? [el('p', { class: 'dim', style: 'padding:0 16px' }, counts.map(([v, n]) => `${v} ${n}`).join(' · '))] : []), ...(jobs.length ? jobs.map(jobRow) : [el('p', { class: 'empty' }, { todo: 'Nothing here yet. Press "Add a job" to paste a link, or "Find jobs" to search.', applied: 'Jobs you mark as applied are kept here with their description and resume.', deleted: 'Nothing deleted.' }[tab])]));
     if (focus) document.querySelector(`[data-job="${focus}"]`)?.focus();
   }
   const job = jobs.find((j) => j.id === selected);
   const working = job && isWorking(job);
-  const key = JSON.stringify([job, working, state.hasCv]);
-  if (key !== shown) { shown = key; $('detail').replaceChildren(...(job ? detail(job, working) : [])); }
+  const key = JSON.stringify([job, working, state.hasCv, view, state.models?.length]);
+  if (key !== shown) {
+    const same = shown && JSON.parse(shown)[0]?.id === job?.id && JSON.parse(shown)[3] === view;
+    const top = $('detail').scrollTop, at = document.activeElement, focus = at?.dataset?.field, range = focus && [at.selectionStart, at.selectionEnd];
+    shown = key;
+    $('detail').replaceChildren(...(job ? detail(job, working) : []));
+    if (same) $('detail').scrollTop = top; else $('detail').scrollTop = 0;
+    const field = same && focus && document.querySelector(`[data-field="${focus}"]`);
+    if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(...range); }
+  }
 }
 
 const isWorking = (job) => state.tasks.some((t) => t.jobId === job.id) || state.queued.includes(job.id);
 function jobRow(job) {
   const n = pct(job);
-  const label = state.tasks.some((t) => t.jobId === job.id) ? 'Working' : state.queued.includes(job.id) ? 'Waiting to be read' : job.deleted ? 'Deleted' : job.status === 'tailored' ? 'Resume ready' : state.statuses.includes(job.status) ? `${job.status}, applied ${job.appliedOn}` : job.closed ? 'Looks closed' : job.limited ? 'Waiting for the job site' : !job.hasJd ? 'Needs description' : 'New';
+  const label = state.tasks.some((t) => t.jobId === job.id) ? 'Working' : state.queued.includes(job.id) ? 'Waiting to be read' : job.deleted ? (job.status === 'Rejected' ? `Rejected, applied ${job.appliedOn}` : 'Deleted') : job.status === 'tailored' ? 'Resume ready' : state.statuses.includes(job.status) ? `${job.status}, applied ${job.appliedOn}` : job.closed ? 'Looks closed' : job.limited ? 'Waiting for the job site' : !job.hasJd ? 'Needs description' : 'New';
   return el('button', { class: 'job', 'data-job': job.id, 'aria-current': String(job.id === selected), onclick: () => { selected = job.id; render(); } },
     el('span', {}, el('b', {}, job.title), [job.company, job.location].filter(Boolean).join(', '), el('br'), el('small', { class: 'dim' }, job.term ? el('span', { class: 'tag' }, job.passed ? `${job.term} (past)` : job.term) : null, label), job.ai ? el('small', { class: FIT[job.ai.fit][1] }, ` · ${FIT[job.ai.fit][0]}`) : null, job.visa?.length ? el('small', { class: 'mid' }, ' · Visa note') : null),
     el('span', {}, el('span', { class: `pct ${n == null ? 'dim' : tone(n)}` }, n == null ? '–' : `${n}%`)));
+}
+
+/** A text box that keeps what was typed when the page redraws. */
+function box(id, props, initial = '') {
+  const node = el('textarea', { 'data-field': id, ...props, oninput: () => typed.set(id, node.value) });
+  node.value = typed.get(id) ?? initial;
+  return node;
+}
+function copyButton(getText) {
+  const button = el('button', { onclick: async () => {
+    try { await navigator.clipboard.writeText(getText()); button.textContent = 'Copied'; } catch { button.textContent = 'Select the text and press Ctrl+C'; }
+    setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  } }, 'Copy');
+  return button;
+}
+const running = (job, ...kinds) => state.tasks.some((t) => t.jobId === job.id && kinds.includes(t.kind));
+const noAi = () => (!state.models?.length ? 'The local AI is not available: Ollama is not running or has no model.' : '');
+
+function letterView(job, working, applied) {
+  const l = job.letter, out = [];
+  const id = `letter-${job.id}-${l?.made ?? 0}`;
+  if (!applied) {
+    const note = box(`note-${job.id}`, { class: 'short', 'aria-label': 'Anything to mention', placeholder: 'Anything to mention? For example why this company interests you. (optional)' });
+    out.push(note, el('div', { class: 'row' }, el('button', { class: l ? '' : 'primary', disabled: working || !state.hasCv || !state.models?.length, onclick: () => {
+      if (!l || confirm('Write a new letter? It replaces the text below.')) act('letter', { id: job.id, model: $('model').value, note: note.value });
+    } }, l ? 'Write it again' : 'Write cover letter')));
+    out.push(el('p', { class: 'dim' }, noAi() || 'The local AI writes a draft from your CV and this posting. It takes a few minutes. You can also type your own below.'));
+  }
+  if (l?.removed?.length) out.push(el('details', { open: true }, el('summary', {}, `${l.removed.length} AI sentence${l.removed.length > 1 ? 's' : ''} removed`), l.removed.map((x) => el('div', { class: 'change' }, el('p', {}, x.sentence), el('p', { class: 'dim' }, `Reason: ${x.problem}`)))));
+  if (!applied && l?.doubts?.length) out.push(el('div', { class: 'mid' }, 'Check these sentences:', el('ul', {}, l.doubts.map((x) => el('li', {}, `${x.problem}: "${x.sentence}"`)))));
+  if (!applied || l) {
+    const text = box(id, { class: 'tall', 'aria-label': 'Cover letter', readonly: applied, placeholder: 'Your cover letter' }, l?.text ?? '');
+    out.push(text, el('div', { class: 'row' }, applied ? null : el('button', { class: l ? 'primary' : '', disabled: working || !state.hasCv, onclick: () => act('letterpdf', { id: job.id, text: text.value }) }, 'Make PDF'), copyButton(() => text.value)));
+    if (!applied) out.push(el('p', { class: 'dim' }, 'Read and edit it before you send it. AI can still get things wrong.'));
+  } else out.push(el('p', { class: 'dim' }, 'No cover letter was made for this job.'));
+  if (l?.pages) {
+    if (l.pages > 1) out.push(el('p', { class: 'mid' }, `The letter is ${l.pages} pages. One page is better.`));
+    out.push(el('p', {}, el('a', { class: 'btn', href: `/letter/${job.id}`, target: '_blank' }, 'Open PDF'), ' ', el('a', { class: 'btn', href: `/letter/${job.id}`, download: `${job.files.letter}.pdf` }, 'Download PDF')), el('small', { class: 'dim' }, `${job.files.letter}.pdf`));
+    out.push(el('iframe', { src: `/letter/${job.id}?${l.built}`, title: 'Cover letter preview' }));
+  }
+  return out;
+}
+
+function questionsView(job) {
+  const writing = running(job, 'ask');
+  const out = [el('p', { class: 'dim' }, 'Paste a question from the application form. The local AI drafts an answer from your CV and this posting. You can then ask for changes, such as "make it shorter".')];
+  for (const c of job.chat ?? []) {
+    out.push(el('div', { class: 'said' }, c.q));
+    if (!c.a) { out.push(el('div', { class: 'reply dim' }, 'Writing an answer')); continue; }
+    out.push(el('div', { class: 'reply' }, el('p', { class: c.personal ? 'mid' : '' }, c.a),
+      c.check?.length ? el('div', { class: 'mid' }, 'Check before using:', el('ul', {}, c.check.map((x) => el('li', {}, `${x.problem}: "${x.sentence}"`)))) : null,
+      c.personal ? null : copyButton(() => c.a)));
+  }
+  const id = `ask-${job.id}`;
+  const send = async () => {
+    const question = field.value;
+    try { localError = ''; await post('ask', { id: job.id, model: $('model').value, question }); typed.delete(id); field.value = ''; } catch (error) { localError = error.message; }
+    await refresh();
+  };
+  const field = box(id, { class: 'short', 'aria-label': 'Question', placeholder: 'For example: Why do you want to work here? (max 150 words)', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!writing) send(); } } });
+  out.push(field, el('div', { class: 'row' }, el('button', { class: 'primary', disabled: writing || !state.hasCv, onclick: send }, 'Ask'),
+    job.chat?.length ? el('button', { disabled: writing, onclick: () => { if (confirm('Clear the questions and answers for this job?')) act('clearchat', { id: job.id }); } }, 'Clear') : null));
+  if (noAi()) out.push(el('p', { class: 'mid' }, noAi()));
+  out.push(el('p', { class: 'dim' }, 'Check every answer: it goes out under your name. Questions about visa, pay or personal details are left to you.'));
+  return out;
 }
 
 function detail(job, working) {
@@ -103,23 +181,34 @@ function detail(job, working) {
   const row = el('div', { class: 'row' });
   if (job.deleted) row.append(el('button', { onclick: () => act('restore', { id: job.id }) }, 'Restore'));
   else {
-    if (!applied) row.append(el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => act('tailor', { id: job.id, model: $('model').value }) }, r ? 'Make resume again' : 'Tailor resume'));
-    if (job.url) row.append(el('a', { class: `btn ${r && !applied ? 'primary' : ''}`, href: job.url, target: '_blank', rel: 'noopener noreferrer' }, applied ? 'Open job page' : 'Apply on job page'));
+    if (job.url) row.append(el('a', { class: `btn ${applied ? '' : 'primary'}`, href: job.url, target: '_blank', rel: 'noopener noreferrer' }, applied ? 'Open job page' : 'Apply on job page'));
     if (!applied) row.append(el('button', { disabled: working, onclick: () => {
-      const missing = [!r && 'resume', !job.hasJd && 'description'].filter(Boolean).join(' or ');
-      if (confirm(`Mark as applied to ${job.company}?${missing ? `\n\nThere is no ${missing} to save for this job.` : '\n\nThe description and this resume will be saved.'}`)) { tab = 'applied'; selected = job.id; act('applied', { id: job.id }); }
+      const saved = [job.hasJd && 'description', r && 'resume', job.letter && 'cover letter', job.chat?.some((c) => !c.personal) && 'answers'].filter(Boolean).join(', ');
+      if (confirm(`Mark as applied to ${job.company}?\n\n${saved ? `This will be saved with it: ${saved}.` : 'There is no description or resume to save for this job.'}${r ? '' : '\n\nNo resume was made here.'}`)) { tab = 'applied'; selected = job.id; act('applied', { id: job.id }); }
     } }, 'I applied'));
-    else row.append(el('label', { style: 'margin:0' }, 'Status ', el('select', { onchange: (e) => act('status', { id: job.id, status: e.target.value }) }, state.statuses.map((v) => el('option', { value: v, selected: v === job.status }, v)))));
+    else row.append(el('label', { style: 'margin:0', title: 'Rejected moves the job to Deleted. Its files stay.' }, 'Status ', el('select', { onchange: (e) => act('status', { id: job.id, status: e.target.value }) }, state.statuses.map((v) => el('option', { value: v, selected: v === job.status }, v)))));
     row.append(el('button', { class: 'danger', disabled: working, onclick: () => act('delete', { id: job.id }) }, 'Delete'));
   }
   out.push(row);
+  out.push(el('div', { id: 'views', role: 'group', 'aria-label': 'Parts of this job' }, Object.entries(VIEWS).map(([key, label]) => el('button', { 'aria-pressed': String(view === key), onclick: () => { view = key; render(); } },
+    label + ({ resume: r, letter: job.letter, questions: job.chat?.length }[key] ? ' ✓' : '')))));
+  if (view === 'letter') return [...out, ...letterView(job, working, applied)];
+  if (view === 'questions') return [...out, ...questionsView(job)];
+  if (view === 'resume' && !applied && !job.deleted) out.push(el('div', { class: 'row' }, el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => act('tailor', { id: job.id, model: $('rewordbox')?.checked ? $('model').value : '' }) }, r ? 'Make resume again' : 'Make resume'),
+    state.models?.length ? el('label', { style: 'margin:0' }, el('input', { id: 'rewordbox', type: 'checkbox', style: 'width:auto' }), ' Let the AI reword lines (slow, usually refused by the fact check)') : null));
+  if (view === 'resume' && !r) return [...out, el('p', { class: 'dim' }, applied ? 'No resume was made for this job.' : 'No resume yet. It picks and orders the lines of your CV for this job, on 2 pages at most.')];
   if (job.note) out.push(el('p', { class: 'mid' }, job.note));
   if (job.ai) out.push(el('p', {}, el('b', { class: FIT[job.ai.fit][1] }, `${FIT[job.ai.fit][0]}. `), job.ai.reason, el('br'), el('small', { class: 'dim' }, `Degree asked for, as the AI read it: ${job.ai.level}. Opinion of ${job.ai.model} on this PC; it can be wrong.`)));
   if (job.visa?.length) out.push(el('h3', {}, 'Work authorization: read before applying'), el('ul', {}, job.visa.map((t) => el('li', { class: 'mid' }, t))));
   if (job.flagged) out.push(el('p', { class: 'mid' }, 'This posting contains hidden text or instructions aimed at an AI. Read it carefully.'));
-  if (job.folder) out.push(el('p', { class: 'dim' }, `Saved in ${job.folder}`));
+  if (job.history?.length) out.push(el('h3', {}, 'Progress'), el('ul', {}, job.history.map((h) => el('li', {}, `${h.date}: ${h.status}`))));
+  if (job.folder) out.push(el('p', {}, el('button', { onclick: () => act('openfolder', { id: job.id }) }, 'Open saved files'), ' ', el('small', { class: 'dim' }, job.folder)));
+  if (!job.deleted && !applied) {
+    const number = el('input', { 'data-field': `number-${job.id}`, value: typed.get(`number-${job.id}`) ?? job.number ?? '', size: 14, placeholder: 'none found', oninput: () => typed.set(`number-${job.id}`, number.value) });
+    out.push(el('div', { class: 'row' }, el('label', { style: 'margin:0' }, 'Position number ', el('span', {}, number)), el('button', { onclick: () => { typed.delete(`number-${job.id}`); act('number', { id: job.id, number: number.value }); } }, 'Save'), el('small', { class: 'dim' }, 'Used in the names of your resume and cover letter files.')));
+  } else if (job.number) out.push(el('p', { class: 'dim' }, `Position number ${job.number}`));
 
-  if (s) {
+  if (view === 'overview' && s) {
     out.push(el('h3', {}, 'ATS keyword match'));
     if (s.score == null) out.push(el('p', {}, 'No known keywords were found in this posting. Add terms from your field to local-ai/gui/keywords.txt.'));
     else {
@@ -129,15 +218,18 @@ function detail(job, working) {
       if (s.missing.length) out.push(el('p', {}, 'Not in your CV or resume. Add one to cv.md only if it is true:'), el('div', { class: 'chips' }, s.missing.map((k) => el('span', {}, k))));
     }
   }
-  if (r) {
-    out.push(el('h3', {}, 'Resume'));
+  if (view === 'resume') {
+    out.push(el('p', {}, el('span', { class: `pct ${r.score == null ? 'dim' : tone(r.score)}` }, r.score == null ? '–' : `${r.score}%`), ' ATS keyword match'));
     out.push(el('p', {}, r.checks.map((c) => el('span', { class: c.ok ? 'good' : 'bad' }, `${c.ok ? '✓' : '✗'} ${c.text}   `))));
     if (r.aiNote) out.push(el('p', { class: 'dim' }, r.aiNote));
     if (r.changes.length) out.push(el('details', { open: true }, el('summary', {}, `${r.changes.length} lines reworded by ${r.model}. Check them.`), r.changes.map((c) => el('div', { class: 'change' }, el('p', {}, c.text), el('p', { class: 'dim' }, `Your CV: ${c.original}`)))));
     if (r.refused.length) out.push(el('details', {}, el('summary', {}, `${r.refused.length} AI rewrites refused; your wording was kept`), r.refused.map((c) => el('div', { class: 'change' }, el('p', {}, c.text), el('p', { class: 'dim' }, `Reason: ${c.problem}`)))));
     if (r.leftOut.length) out.push(el('details', {}, el('summary', {}, `${r.leftOut.length} lines left out to fit 2 pages`), el('ul', {}, r.leftOut.map((t) => el('li', {}, t)))));
-    out.push(el('p', {}, el('a', { class: 'btn', href: `/pdf/${job.id}`, target: '_blank' }, 'Open PDF'), ' ', el('a', { class: 'btn', href: `/pdf/${job.id}`, download: `Resume - ${job.company}.pdf` }, 'Download PDF')));
-    out.push(el('iframe', { src: `/pdf/${job.id}?${Date.now()}`, title: 'Resume preview' }));
+    out.push(el('p', {}, el('a', { class: 'btn', href: `/pdf/${job.id}`, target: '_blank' }, 'Open PDF'), ' ', el('a', { class: 'btn', href: `/pdf/${job.id}`, download: `${job.files.resume}.pdf` }, 'Download PDF')), el('small', { class: 'dim' }, `${job.files.resume}.pdf`));
+    const words = el('pre', {}, 'Loading');
+    out.push(el('details', { ontoggle: () => fetch(`/text/${job.id}`).then((x) => x.text()).then((t) => { words.textContent = t; }) }, el('summary', {}, 'Resume as text'), words, copyButton(() => words.textContent)));
+    out.push(el('iframe', { src: `/pdf/${job.id}?${encodeURIComponent(r.built ?? r.date)}`, title: 'Resume preview' }));
+    return out;
   }
   out.push(el('h3', {}, 'Job description'));
   if (job.hasJd) {
@@ -146,8 +238,8 @@ function detail(job, working) {
     out.push(pre);
   }
   if (!applied && !job.deleted) {
-    const box = el('textarea', { 'aria-label': 'Job description', placeholder: 'Paste the full job description' });
-    const form = [box, el('div', { class: 'row' }, el('button', { disabled: working, onclick: () => act('describe', { id: job.id, description: box.value }) }, 'Save description'))];
+    const text = box(`jd-${job.id}`, { 'aria-label': 'Job description', placeholder: 'Paste the full job description' });
+    const form = [text, el('div', { class: 'row' }, el('button', { disabled: working, onclick: () => act('describe', { id: job.id, description: text.value }) }, 'Save description'))];
     out.push(job.hasJd ? el('details', {}, el('summary', {}, 'Replace the description'), form) : el('div', {}, form));
   }
   return out;

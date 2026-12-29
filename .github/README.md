@@ -31,13 +31,37 @@ job titles, places and companies in `portals.yml`, and the score keywords in
 
 ## What it does
 
+**Find**
 - **Find jobs** reads public internship lists and the companies in `portals.yml`.
-- **Search everywhere** checks the public job boards of thousands of companies.
+- **Search everywhere** checks the public job boards of thousands of companies. It
+  runs in the background for an hour or more.
 - **AI: check fit** asks the local AI how well each posting matches your CV.
-- **Tailor resume** picks and orders the lines of your own CV for the job and makes a
-  PDF. It adds no claims that are not in `cv.md`.
-- **Apply on job page** opens the posting in your browser. You apply yourself, and
-  **I applied** then files the description and the resume.
+- Internships, full-time jobs and postdocs are listed separately, with a keyword
+  score and a note when a posting mentions visa or citizenship rules.
+
+**Prepare**, only for the jobs you choose and only when you press the button
+- **Resume** picks and orders the lines of your own CV for the job and makes a PDF of
+  at most 2 pages.
+- **Cover letter** writes a draft with the local AI. You edit it, then make the PDF.
+- **Questions** is a chat for application forms. Paste a question such as "Why do you
+  want to work here?" and get a draft answer, then ask for changes.
+- PDFs are named after you, the position, the company and its position number, for
+  example `Your_Name_Resume_Laser-Intern_Company_904.pdf`.
+
+**Track**
+- **Apply on job page** opens the posting in your browser. You apply yourself.
+- **I applied** saves the posting, both PDFs, and the text of your resume, cover letter
+  and answers (Markdown) in one folder for that job.
+- Set the status as you hear back: Responded, Assessment, Interview, Offer or Rejected.
+  Each change is dated. Rejected jobs move to **Deleted**; their files are kept.
+
+## About the AI
+
+The AI runs on your PC through Ollama. Letters and answers are checked against your CV:
+sentences with numbers, skills or names that are not there are removed from letters and
+marked in answers. The check does not catch everything, so read every draft before you
+send it. Questions about visa, pay or personal details are left to you. Writing takes
+one to several minutes on a PC without a graphics card.
 
 Your CV and job list stay on your PC. The internet is used to find and read postings
 and to download the parts listed above.
