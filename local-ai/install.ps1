@@ -46,10 +46,16 @@ try {
   Write-Host 'JobFinder setup. This downloads about 6 GB and can take 30 to 60 minutes.'
   if ([Environment]::OSVersion.Version.Major -lt 10 -or -not [Environment]::Is64BitOperatingSystem) { throw 'JobFinder needs 64-bit Windows 10 or 11.' }
 
+  $inPlace = (Test-Path "$source\cv.md") -or $source -eq $Target
+  $server = "$(if ($inPlace) { $source } else { $Target })\local-ai\gui\server.mjs"
+  if (Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($server) }) { throw 'JobFinder is open. Close it, then run this again.' }
+
   Write-Step '1 of 7: JobFinder files'
-  if ((Test-Path "$source\cv.md") -or $source -eq $Target) { $Target = $source; Write-Host "Using this folder: $Target" }
+  if ($inPlace) { $Target = $source; Write-Host "Using this folder: $Target" }
   else {
-    $code = Invoke-Tool 'robocopy' @($source, $Target, '/E', '/XD', "$source\.git", "$source\node_modules", '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    # An update keeps the score keywords, which the user may have edited.
+    $keep = @(); if (Test-Path "$Target\local-ai\gui\keywords.txt") { $keep = '/XF', "$source\local-ai\gui\keywords.txt" }
+    $code = Invoke-Tool 'robocopy' (@($source, $Target, '/E', '/XD', "$source\.git", "$source\node_modules") + $keep + @('/NFL', '/NDL', '/NJH', '/NJS', '/NP'))
     if ($code -ge 8) { throw "The files could not be copied to $Target." }
     Write-Host "Copied to $Target"
   }
