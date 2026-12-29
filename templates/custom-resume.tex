@@ -1,0 +1,84 @@
+% custom-resume.tex -- single-column, ATS-oriented resume template (LuaLaTeX)
+%
+% Build:  node scripts/build-latex-cv.mjs output/<name>.tex
+% Copy this file to output/ and fill the copy. Never fill this file directly.
+%
+% Filling rules
+%   * Replace every {{TOKEN}}. The build refuses leftovers.
+%   * Delete a whole \section when cv.md has nothing for it.
+%   * Escape in text:  \&  \%  \$  \#  \_  \{  \}   (~ is \textasciitilde{})
+%   * No tables, columns, icons, images or text boxes: they scramble ATS parsing.
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.7in]{geometry}
+\usepackage{fontspec}            % Latin Modern OpenType: real Unicode text layer
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% Keep "fi"/"fl" as separate letters so keyword matching works on extracted text.
+\defaultfontfeatures{Ligatures={NoCommon,TeX}}
+\setmainfont{Latin Modern Roman}
+
+\hypersetup{pdftitle={{{NAME}} - Resume}, pdfauthor={{{NAME}}}}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\raggedright
+\raggedbottom
+\hyphenpenalty=10000             % never split a keyword across lines
+\exhyphenpenalty=10000
+
+\titleformat{\section}{\large\bfseries}{}{0pt}{}[\titlerule]
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\setlist[itemize]{leftmargin=1.2em, itemsep=2pt, topsep=2pt, parsep=0pt, partopsep=0pt}
+
+% Dates sit beside the title, not at the right margin: right-aligned dates were
+% extracted out of order, which can attach them to the wrong job in an ATS.
+\newcommand{\resumeSep}[1]{\if\relax\detokenize{#1}\relax\else\ | #1\fi}
+% \resumeSubheading{Employer or school}{Dates}{Title or degree}{Location}
+\newcommand{\resumeSubheading}[4]{%
+  \par\addvspace{6pt}%
+  \textbf{#1}\resumeSep{#4}\par\nopagebreak
+  \textit{#3}\resumeSep{#2}\par\nopagebreak}
+% \resumeProjectHeading{Project name}{Dates}
+\newcommand{\resumeProjectHeading}[2]{%
+  \par\addvspace{6pt}\textbf{#1}\resumeSep{#2}\par\nopagebreak}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeItemListEnd}{\end{itemize}}
+% \resumeSkill{Category}{comma-separated items}
+\newcommand{\resumeSkill}[2]{\textbf{#1:} #2\par}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries {{NAME}}}\par\vspace{3pt}
+  {{LOCATION}} | {{PHONE}} | \href{mailto:{{EMAIL}}}{{{EMAIL}}} | \href{https://{{LINKEDIN}}}{{{LINKEDIN}}}
+\end{center}
+
+\section{Summary}
+{{SUMMARY}}
+
+\section{Skills}
+\resumeSkill{{{SKILL_CATEGORY}}}{{{SKILL_ITEMS}}}
+% repeat \resumeSkill per category
+
+\section{Experience}
+\resumeSubheading{{{EMPLOYER}}}{{{DATES}}}{{{TITLE}}}{{{JOB_LOCATION}}}
+\resumeItemListStart
+  \resumeItem{{{BULLET}}}
+\resumeItemListEnd
+% repeat the block per role, newest first
+
+\section{Projects}
+\resumeProjectHeading{{{PROJECT_NAME}}}{{{PROJECT_DATES}}}
+\resumeItemListStart
+  \resumeItem{{{PROJECT_BULLET}}}
+\resumeItemListEnd
+
+\section{Education}
+\resumeSubheading{{{SCHOOL}}}{{{EDU_DATES}}}{{{DEGREE}}}{{{EDU_LOCATION}}}
+
+\end{document}

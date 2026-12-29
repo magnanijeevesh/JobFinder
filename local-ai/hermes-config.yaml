@@ -1,0 +1,12 @@
+# Hermes Agent settings for local Ollama. After installing Hermes, merge into
+#   %LOCALAPPDATA%\hermes\config.yaml   (native Windows)
+model:
+  default: qwen3.5-64k
+  provider: custom
+  base_url: http://localhost:11434/v1
+  context_length: 65536
+auxiliary:
+  compression:
+    provider: main      # keep summaries on the local model too
+approvals:
+  mode: manual          # ask me about flagged commands; the default lets a model decide

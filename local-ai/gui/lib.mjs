@@ -1,0 +1,263 @@
+/**
+ * Pure logic for the JobFinder GUI: cv.md parsing, keyword score, checks on
+ * model rewrites, and LaTeX rendering. No I/O except reading keywords.txt.
+ */
+import { readFileSync } from 'node:fs';
+import { keywordCount } from '../../keyword-match.mjs';
+import { extractSkills } from '../../skill-extract.mjs';
+
+// ---------- cv.md ----------
+const DATE = /\b(?:19|20)\d{2}\b/;
+const plain = (s) => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '')
+  .replace(/(^|[^\w*])\*(\S(?:[^*]*\S)?)\*(?!\w)/g, '$1$2').trim();
+
+function kindOf(title) {
+  if (/summary|profile|objective|about/i.test(title)) return 'summary';
+  if (/skill|technolog|competenc/i.test(title)) return 'skills';
+  if (/education/i.test(title)) return 'education';
+  if (/experience|employment|work history|appointments/i.test(title)) return 'experience';
+  if (/project/i.test(title)) return 'projects';
+  return 'other';
+}
+
+/** Read cv.md into {name, contact[], sections[{title, kind, text, skills, entries, items}]}. */
+export function parseCv(md) {
+  const cv = { name: '', contact: [], sections: [] };
+  let section = null, entry = null, last = null, bulletId = 0;
+  const newEntry = (org, location = '') => {
+    entry = { org, title: '', dates: '', location, bullets: [] };
+    section.entries.push(entry);
+    last = null;
+  };
+  for (const raw of md.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^([-*_])\1{2,}$/.test(line)) { last = null; continue; }
+    let m;
+    if ((m = line.match(/^#\s+(.*)/))) {
+      if (!cv.name) cv.name = plain(m[1]).replace(/^(?:cv|resume|curriculum vitae)\s*(?:--|[—–:-])\s*/i, '');
+      continue;
+    }
+    if ((m = line.match(/^##\s+(.*)/))) {
+      const title = plain(m[1]);
+      section = { title, kind: kindOf(title), text: '', skills: [], entries: [], items: [] };
+      cv.sections.push(section);
+      entry = last = null;
+      continue;
+    }
+    if (!section) {
+      if (cv.name) cv.contact.push(...plain(line).split(/\s*\|\s*/).map((p) => p.replace(/^(?:[-*]\s+)?[A-Za-z ]+:\s+/, '')).filter(Boolean));
+      continue;
+    }
+    const bullet = raw.match(/^(\s*)(?:[-*•+]|\d+[.)])\s+(.*)/);
+    if (section.kind === 'summary') { section.text = `${section.text} ${plain(bullet?.[2] ?? line)}`.trim(); continue; }
+    if (section.kind === 'skills') {
+      const text = plain((bullet?.[2] ?? line).replace(/^#+\s*/, ''));
+      const at = text.indexOf(':');
+      const items = splitItems(at > 0 ? text.slice(at + 1) : text);
+      section.skills.push({ category: at > 0 ? text.slice(0, at).trim() : '', items });
+      continue;
+    }
+    if ((m = line.match(/^#{3,}\s+(.*)/))) {
+      const [org, ...rest] = plain(m[1]).split(/\s+(?:--|—|–|\|)\s+/);
+      const dates = rest.find((r) => DATE.test(r)) ?? '';
+      newEntry(org, rest.filter((r) => r !== dates).join(', '));
+      entry.dates = dates;
+      continue;
+    }
+    if (bullet) {
+      last = { id: `b${++bulletId}`, text: plain(bullet[2]) };
+      (entry ? entry.bullets : section.items).push(last);
+      continue;
+    }
+    if (last) { last.text += ` ${plain(line)}`; continue; }        // wrapped bullet
+    if (entry) {
+      // A bold line after bullets is a second title at the same employer.
+      if (entry.bullets.length && /^\*\*/.test(line)) newEntry(entry.org, entry.location);
+      if (entry.bullets.length) { entry.bullets.push(last = { id: `b${++bulletId}`, text: plain(line) }); continue; }
+      for (const part of plain(line).split(/\s+\|\s+/)) {
+        if (!entry.dates && DATE.test(part) && part.length < 45) entry.dates = part;
+        else if (!entry.title) entry.title = part;
+        else if (!entry.location) entry.location = part;
+        else entry.bullets.push(last = { id: `b${++bulletId}`, text: part });
+      }
+      continue;
+    }
+    section.items.push(last = { id: `b${++bulletId}`, text: plain(line) });
+  }
+  return cv;
+}
+
+/** Split on semicolons if the line has any ("layout, build, and alignment" is one item), else on commas; never inside parentheses. */
+export const joinItems = (items) => items.join(items.some((i) => i.replace(/\([^)]*\)/g, '').includes(',')) ? '; ' : ', ');
+function splitItems(text) {
+  const out = [''];
+  let depth = 0;
+  const at = /;(?![^(]*\))/.test(text) ? ';' : ',';
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (depth <= 0 && (ch === at || ch === '|')) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return out.map((s) => s.trim().replace(/\.$/, '')).filter(Boolean);
+}
+
+/**
+ * Everything that may be left out to save space, least valuable first. Value
+ * comes from the section, the line's place in cv.md (you put the main ones
+ * first) and its job keywords. Jobs and degrees never vanish: each keeps its
+ * heading, and a job keeps at least one line. `matches(text)` lists the job
+ * keywords in a text: a line that is the only one with a keyword counts for more.
+ */
+export function leastValuable(cv, matches) {
+  const out = [];
+  const add = (text, value, remove) => out.push({ text, value, remove });
+  const rank = (b) => Math.min(b.rank, 3);
+  const current = cv.sections.find((s) => s.kind === 'experience')?.entries[0];
+  for (const s of cv.sections) {
+    const t = s.title;
+    const minor = /interest|hobb/i.test(t);
+    const base = minor ? -1 : /publication|patent/i.test(t) ? 4.5 : /presentation|talk/i.test(t) ? 2 : /award|honor/i.test(t) ? 1.6
+      : { experience: 1.6, projects: 2.2, education: 1.2 }[s.kind] ?? 0;
+    s.items.forEach((b) => add(b.text, base + (minor ? 0 : rank(b) * 0.6) - b.order * 0.3, () => s.items.splice(s.items.indexOf(b), 1)));
+    for (const e of s.entries) for (const b of e.bullets) {
+      if (s.kind === 'experience' && e.bullets.length === 1) continue;
+      const value = e === current ? 4 + rank(b) - b.order * 0.15 : base + rank(b) * 0.7 - b.order * 0.4;
+      add(`${e.org}: ${b.text}`, value, () => {
+        e.bullets.splice(e.bullets.indexOf(b), 1);
+        if (!e.bullets.length && s.kind !== 'experience' && s.kind !== 'education') s.entries.splice(s.entries.indexOf(e), 1);
+      });
+    }
+    for (const k of s.skills) if (s.skills.length > 4) add(`${k.category}: ${joinItems(k.items)}`, 3.3 + Math.min(k.rank, 3) - k.order * 0.2, () => s.skills.splice(s.skills.indexOf(k), 1));
+  }
+  const seen = new Map();
+  const fixed = cv.sections.flatMap((s) => [s.text, ...s.entries.flatMap((e) => [e.org, e.title, ...(s.kind === 'experience' && e.bullets.length === 1 ? [e.bullets[0].text] : [])]), ...(s.skills.length > 4 ? [] : s.skills.map((k) => k.items.join(', ')))]);
+  for (const text of [...fixed, ...out.map((u) => u.text)]) for (const k of matches(text)) seen.set(k, (seen.get(k) ?? 0) + 1);
+  for (const u of out) if (matches(u.text).some((k) => seen.get(k) === 1)) u.value += 2.5;
+  return out.sort((a, b) => a.value - b.value);
+}
+
+export const allBullets = (cv) => cv.sections.flatMap((s) => [...s.entries.flatMap((e) => e.bullets), ...s.items]);
+
+// ---------- keywords and score ----------
+export const loadGroups = (file) => readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim())
+  .filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+=\s+/));
+
+const has = (group, text) => group.some((term) => keywordCount(term, text) > 0);
+
+/** Keyword groups the posting asks for: the list, career-ops' skills, and cv.md skills it names. */
+export function jobKeywords(jd, groups, cv = null) {
+  const found = groups.filter((g) => has(g, jd));
+  const extra = [...extractSkills(jd), ...(cv?.sections.flatMap((s) => s.skills.flatMap((k) => k.items)) ?? [])
+    .filter((item) => item.length > 1 && item.length < 40 && keywordCount(item, jd) > 0)];
+  for (const term of extra) if (!found.some((g) => has([term], g.join(' | ')) || has(g, term))) found.push([term]);
+  return found;
+}
+
+export function score(keywords, text) {
+  const matched = keywords.filter((g) => has(g, text)).map((g) => g[0]);
+  const missing = keywords.filter((g) => !has(g, text)).map((g) => g[0]);
+  return { score: keywords.length ? Math.round((100 * matched.length) / keywords.length) : null, matched, missing };
+}
+
+// ---------- internship or job ----------
+const INTERN = /\b(?:interns?|internships?|co-?ops?|summer (?:student|analyst|associate|researcher)|student (?:engineer|researcher|worker|assistant)|working student|(?:summer|graduate) research program)\b/i;
+/** 'Internship', 'Postdoc' or 'Job', from the title, else from how the posting describes itself. */
+export function jobType(title, jd = '') {
+  if (INTERN.test(title)) return 'Internship';
+  if (/\bpost-?doc/i.test(title)) return 'Postdoc';
+  if (/\b(?:this|the|our|a paid|week|month|summer) (?:internship|co-?op)\b/i.test(jd) && (jd.match(/\b(?:internship|co-?op)\b/gi) ?? []).length >= 3) return 'Internship';
+  return 'Job';
+}
+/** "Summer 2027" from the title, else the first season with a year in the text. */
+export function internTerm(title, jd = '') {
+  for (const text of [title, jd]) {
+    const m = text.match(/\b(spring|summer|fall|autumn|winter)\s*(?:of\s*)?(20\d\d)\b/i) ?? text.match(/\b(20\d\d)\s*(spring|summer|fall|autumn|winter)\b/i);
+    if (m) { const [a, b] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]]; return `${a[0].toUpperCase()}${a.slice(1).toLowerCase()} ${b}`; }
+  }
+  return title.match(/\b20\d\d\b/)?.[0] ?? '';
+}
+/** True when that season has already started. */
+export function termPassed(term, now = new Date()) {
+  const [, season, year] = term.match(/^(?:(\w+) )?(20\d\d)$/) ?? [];
+  if (!year) return false;
+  const starts = { Winter: 0, Spring: 0, Summer: 5, Fall: 8, Autumn: 8 }[season] ?? 11;
+  return new Date(Number(year), starts + 1, 1) < now;
+}
+
+// ---------- work authorization ----------
+const VISA = /\b(?:U\.?S\.?|United States) (?:citizen(?!ship and immigration)|person\b|national\b)|\bITAR\b|export[- ]control|security clearance|(?:permanent|lawful) resident|green card|sponsor(?:ship)?\b[^.]{0,60}\b(?:visa|immigration|employment|work authori[sz]ation|not|unavailable)|\b(?:visa|immigration|not|unable to|without|no)\b[^.]{0,60}\bsponsor/i;
+/** Sentences about citizenship, export control or sponsorship, for the reader to judge. */
+export const visaLines = (jd) => [...new Set(jd.replace(/\bU\.\s?S\.(?:A\.)?/g, 'US').split(/(?<=[.!?])\s+|\n+/)
+  .map((l) => l.trim()).filter((l) => VISA.test(l)).map((l) => (l.length > 420 ? `${l.slice(0, 420)}…` : l)))].slice(0, 5);
+
+// ---------- checks on model rewrites ----------
+const SCOPE = /\b(led|lead|leading|manag\w*|direct(?:ed|ing)|head(?:ed|ing)|own(?:ed|ing)|architect\w*|spearhead\w*|supervis\w*|oversaw|oversee\w*|found(?:ed|er)|pioneer\w*|invent\w*|expert\w*|senior|principal|built|build\w*|creat\w*|design\w*|develop\w*|launch\w*|author\w*|mentor\w*)\b/gi;
+const NEUTRAL = new Set(('a an and as at by for from in into of on or per the to via with within across over under using use used that which '
+  + 'through including while both each between during where its their this these is are was were be been it than then also such').split(' '));
+const numbers = (s) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+const stem = (w) => (w.length > 5 ? w.slice(0, 5) : w.replace(/s$/, ''));
+const words = (s) => (s.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#]*/gu) ?? []);
+
+/**
+ * Why a rewrite is refused, or null. A rewrite may only reorder and rephrase
+ * the original: same numbers, no new words except neutral ones and other names
+ * for a keyword the original already has.
+ */
+export function rewriteProblem(original, text, groups, allowed = '') {
+  if (typeof text !== 'string' || text.trim().length < 15) return 'empty';
+  if (/[\\{}\n]/.test(text)) return 'markup';
+  if (text.length > original.length * 1.6 + 30) return 'much longer than cv.md';
+  const base = `${original} ${allowed}`;
+  const have = numbers(original).sort().join(' ');
+  if (numbers(text).sort().join(' ') !== have) return 'numbers differ from cv.md';
+  const verbs = new Set((base.match(SCOPE) ?? []).map((v) => stem(v.toLowerCase())));
+  const newVerb = (text.match(SCOPE) ?? []).find((v) => !verbs.has(stem(v.toLowerCase())));
+  if (newVerb) return `"${newVerb}" is not in cv.md here`;
+  const aliases = groups.filter((g) => has(g, base)).join(' ');
+  const known = new Set(words(`${base} ${aliases}`).map(stem));
+  const added = words(text).find((w) => !NEUTRAL.has(w) && !known.has(stem(w)));
+  if (added) return `"${added}" is not in cv.md here`;
+  // Leaving out a negation or a hedge changes the claim.
+  for (const w of ['not', 'no', 'without', 'assisted', 'helped', 'supported', 'contributed', 'co', 'partially', 'familiar', 'basic']) {
+    if (words(original).includes(w) && !words(text).includes(w)) return `drops "${w}"`;
+  }
+  return null;
+}
+
+// ---------- LaTeX ----------
+const MATH = { '→': '\\rightarrow', '←': '\\leftarrow', '≥': '\\geq', '≤': '\\leq', '≈': '\\approx', '∼': '\\sim', '−': '-', '∞': '\\infty', '√': '\\surd', '∇': '\\nabla', '∂': '\\partial',
+  'α': '\\alpha', 'β': '\\beta', 'γ': '\\gamma', 'δ': '\\delta', 'ε': '\\epsilon', 'η': '\\eta', 'θ': '\\theta', 'κ': '\\kappa', 'λ': '\\lambda', 'μ': '\\mu', 'π': '\\pi', 'ρ': '\\rho', 'σ': '\\sigma', 'τ': '\\tau', 'φ': '\\phi', 'χ': '\\chi', 'ω': '\\omega', 'Δ': '\\Delta', 'Ω': '\\Omega' };
+const PLAIN = { '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
+export const esc = (s) => String(s).replace(/(^|[\s([])"/g, '$1“').replace(/"/g, '”').replace(/[\\~^&%$#_{}]/g, (c) => PLAIN[c] ?? `\\${c}`)
+  .replace(/./gsu, (c) => (MATH[c] ? `$${MATH[c]}$` : c)).replace(/ -- /g, ' – ');
+
+function contactTex(part) {
+  if (/^\S+@\S+\.\S+$/.test(part)) return `\\href{mailto:${esc(part)}}{${esc(part)}}`;
+  if (/^(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?$/.test(part)) return `\\href{${esc(/^http/.test(part) ? part : `https://${part}`)}}{${esc(part.replace(/^https?:\/\//, ''))}}`;
+  return esc(part);
+}
+
+const itemList = (bullets) => (bullets.length
+  ? ['\\resumeItemListStart', ...bullets.map((b) => `  \\resumeItem{${esc(b.text)}}`), '\\resumeItemListEnd'] : []);
+
+/** Fill the template: its preamble and macros, with the body made from the CV sections. */
+export function renderTex(template, cv) {
+  const head = template.slice(0, template.indexOf('\\begin{document}')).replace(/^%.*\r?\n/gm, '').replaceAll('{{NAME}}', esc(cv.name));
+  const body = ['\\begin{document}', '', '\\begin{center}', `  {\\LARGE\\bfseries ${esc(cv.name)}}\\par\\vspace{3pt}`,
+    `  ${cv.contact.map(contactTex).join(' | ')}`, '\\end{center}'];
+  for (const s of cv.sections) {
+    if (/^references?$/i.test(s.title)) continue;
+    const part = [];
+    if (s.text) part.push(esc(s.text));
+    for (const k of s.skills) if (k.items.length) part.push(k.category ? `\\resumeSkill{${esc(k.category)}}{${esc(joinItems(k.items))}}` : `${esc(joinItems(k.items))}\\par`);
+    for (const e of s.entries) {
+      part.push(!e.title
+        ? `\\resumeProjectHeading{${esc([e.org, e.location].filter(Boolean).join(', '))}}{${esc(e.dates)}}`
+        : `\\resumeSubheading{${esc(e.org)}}{${esc(e.dates)}}{${esc(e.title)}}{${esc(e.location)}}`, ...itemList(e.bullets));
+    }
+    part.push(...itemList(s.items));
+    if (part.length) body.push('', `\\section{${esc(s.title)}}`, ...part);
+  }
+  return `${head}${body.join('\n')}\n\n\\end{document}\n`;
+}

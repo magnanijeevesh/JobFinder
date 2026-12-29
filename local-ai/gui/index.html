@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobFinder</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f7f7, #15191a); --card: light-dark(#fff, #1e2425); --line: light-dark(#d9dedd, #343c3d);
+  --text: light-dark(#1b2324, #e6eaea); --dim: light-dark(#5a6768, #9aa7a8); --accent: light-dark(#0b6466, #62c4c2); --on: light-dark(#fff, #10201f);
+  --good: light-dark(#1b6e3c, #74cf98); --mid: light-dark(#865400, #e6b45c); --bad: light-dark(#a8322a, #f0948b); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+h1 { font-size: 18px; margin: 0 auto 0 0; }
+h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; } h3 { font-size: 14px; margin: 20px 0 6px; }
+button, .btn, select, input, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+button, .btn { cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+button:hover, .btn:hover { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--accent); color: var(--on); border-color: var(--accent); }
+.danger { color: var(--bad); }
+.bar { padding: 10px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
+.bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .err { color: var(--bad); }
+main { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); height: calc(100vh - var(--top, 60px)); }
+#left { border-right: 1px solid var(--line); overflow: auto; }
+nav { display: flex; gap: 4px; padding: 10px 12px; position: sticky; top: 0; background: var(--bg); }
+nav button { border-color: transparent; background: none; padding: 5px 10px; } nav button[aria-pressed=true] { background: var(--card); border-color: var(--line); font-weight: 600; }
+.job { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; text-align: left; white-space: normal; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 16px; background: none; }
+.job:hover { background: var(--card); } .job[aria-current=true] { background: var(--card); box-shadow: inset 3px 0 var(--accent); }
+.job b { display: block; overflow-wrap: anywhere; } .dim { color: var(--dim); } small { font-size: 13px; }
+.pct { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.good { color: var(--good); } .mid { color: var(--mid); } .bad { color: var(--bad); }
+#detail { overflow: auto; padding: 20px 24px 60px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips span { border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 13px; }
+.chips .has { border-color: var(--good); color: var(--good); }
+iframe { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px; max-height: 420px; overflow: auto; }
+textarea { width: 100%; min-height: 160px; } details { margin: 12px 0; } summary { cursor: pointer; }
+.change { border-left: 2px solid var(--line); padding-left: 10px; margin: 10px 0; } .change p { margin: 2px 0; }
+#types { margin: 0; padding: 0 12px 10px; gap: 4px; } #types button { padding: 3px 10px; font-size: 13px; } #types button[aria-pressed=true] { background: var(--accent); color: var(--on); border-color: var(--accent); }
+.tag { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-right: 4px; font-size: 12px; white-space: nowrap; }
+ul { margin: 4px 0; padding-left: 20px; } .empty { padding: 32px 16px; color: var(--dim); }
+dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .45); } label { display: block; margin: 10px 0; } label input { width: 100%; }
+@media (max-width: 800px) { main { display: block; height: auto; } #left { border-right: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>JobFinder</h1>
+  <label class="dim" style="margin:0">Local AI <select id="model"></select></label>
+  <button id="scan" title="Reads public internship lists and the companies in portals.yml. A few minutes.">Find jobs</button>
+  <button id="wide" title="Reads thousands of public company job boards, large and small. Runs in the background for an hour or more.">Search everywhere</button>
+  <button id="rank" title="The AI on this PC compares up to 25 of the jobs shown with your CV.">AI: check fit</button>
+  <button id="add" class="primary">Add a job</button>
+</header>
+<div class="bar" id="setup" hidden><span></span></div>
+<div id="tasks" role="status"></div>
+<div class="bar err" id="error" role="alert" hidden><span></span><button id="dismiss">Close</button></div>
+<main>
+  <section id="left" aria-label="Jobs"><nav id="tabs"></nav><div id="types" class="row" role="group" aria-label="Type of job"></div><div id="list"></div></section>
+  <section id="detail" aria-label="Selected job"></section>
+</main>
+<dialog id="dialog">
+  <h2>Add a job</h2>
+  <label>Link<input id="f-url" type="url" placeholder="https://"></label>
+  <label>Company<input id="f-company"></label>
+  <label>Job title<input id="f-title"></label>
+  <label>Location (optional)<input id="f-location"></label>
+  <label>Description (needed for LinkedIn; otherwise read from the link)<textarea id="f-description"></textarea></label>
+  <p class="bad" id="f-error" role="alert"></p>
+  <div class="row"><button id="f-save" class="primary">Add job</button><button id="f-cancel">Cancel</button></div>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

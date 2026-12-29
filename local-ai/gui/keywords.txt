@@ -1,0 +1,135 @@
+# Keywords the ATS score looks for, on top of the software skills career-ops already knows.
+# One per line. Put different names for the SAME thing on one line, separated by " = ".
+# Edit freely and restart the GUI.
+
+# Optics and photonics
+optics = optical
+photonics = photonic
+nanophotonics = nanophotonic
+plasmonics = plasmonic
+metasurface
+silicon photonics
+integrated photonics
+laser
+fiber optics = fiber optic = optical fiber
+interferometry = interferometer
+spectroscopy
+Raman spectroscopy = Raman
+absorption spectroscopy
+photothermal
+microscopy = microscope
+confocal microscopy = confocal
+fluorescence
+super-resolution
+adaptive optics
+optical design
+optical alignment
+imaging
+image processing
+holography
+polarization
+diffraction
+light scattering
+waveguide
+photodetector
+nonlinear optics
+ultrafast
+quantum optics
+quantum computing
+Zemax = OpticStudio
+Code V
+Lumerical
+light microscopy
+single-molecule
+nanoparticle
+
+# Simulation and computing
+FDTD = finite-difference time-domain
+FEM = finite element = finite element method = finite element analysis = FEA
+finite volume = finite-volume = FVM
+CFD = computational fluid dynamics
+COMSOL
+ANSYS
+OpenFOAM
+Meep
+Mie theory
+molecular dynamics
+Monte Carlo
+numerical methods = numerical modeling = numerical analysis
+simulation
+modeling = modelling
+heat transfer
+thermal management
+electromagnetics = electromagnetic
+high-performance computing = HPC
+parallel computing
+Slurm
+MATLAB
+LabVIEW
+Julia
+Fortran
+R programming
+OriginLab = Origin Pro
+data analysis
+data acquisition
+data visualization
+statistics = statistical analysis
+signal processing
+algorithm development
+deep learning
+instrument control
+automation = automated
+
+# Experiment and materials
+nanofabrication
+microfabrication
+lithography = photolithography
+electron beam lithography = e-beam lithography
+thin film
+etching
+deposition
+cleanroom = clean room
+semiconductor
+metrology
+SEM = scanning electron microscopy
+TEM = transmission electron microscopy
+AFM = atomic force microscopy
+XRD = X-ray diffraction
+XPS = X-ray photoelectron spectroscopy
+ellipsometry
+materials characterization
+nanomaterials
+electronics
+circuit design
+PCB
+FPGA
+SolidWorks
+AutoCAD
+prototyping
+vacuum systems
+cryogenics = cryogenic
+
+# Chemistry and life science
+HPLC
+mass spectrometry
+chromatography
+UV-Vis
+NMR
+cell culture
+flow cytometry
+biosensor
+microfluidics
+assay development
+
+# Working practice
+design of experiments = DOE
+root cause analysis
+statistical process control = SPC
+process development
+technical writing
+project management
+cross-functional
+mentoring
+grant writing
+quality control
+regulatory
