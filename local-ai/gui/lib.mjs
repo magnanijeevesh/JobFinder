@@ -45,7 +45,9 @@ export function parseCv(md) {
       continue;
     }
     if (!section) {
-      if (cv.name) cv.contact.push(...plain(line).split(/\s*\|\s*/).map((p) => p.replace(/^(?:[-*]\s+)?[A-Za-z ]+:\s+/, '')).filter(Boolean));
+      const own = cv.name && plain(line).match(/^(?:[-*]\s+)?(headline|availability):\s*(.*)$/i);
+      if (own) cv[own[1].toLowerCase()] = own[2];   // shown under the name on resumes only
+      else if (cv.name) cv.contact.push(...plain(line).split(/\s*\|\s*/).map((p) => p.replace(/^(?:[-*]\s+)?[A-Za-z ]+:\s+/, '')).filter(Boolean));
       continue;
     }
     const bullet = raw.match(/^(\s*)(?:[-*•+]|\d+[.)])\s+(.*)/);
@@ -109,6 +111,90 @@ function splitItems(text) {
  * heading, and a job keeps at least one line. `matches(text)` lists the job
  * keywords in a text: a line that is the only one with a keyword counts for more.
  */
+// How much of each part a resume shows. The main role gets room; nothing else crowds out the rest.
+const SHOW = { mainRole: 6, otherRole: 1, roles: 2, projects: 2, projectLines: 2, skills: 7, skillLength: 210, teaching: 1, presentations: 2, leadership: 3, development: 2 };
+const ORDER = [/summary|profile|objective|about/i, /skill/i, /research|experience|employment|work/i, /education/i, /project/i, /teaching/i, /publication|patent/i, /presentation|talk/i, /leadership|service|volunteer/i, /development|policy|training|certif/i, /award|honor/i];
+
+/** The lines that together cover most of the posting's keywords; the first line always stays. */
+function pick(lines, count, matches) {
+  const left = [...lines], kept = [], seen = new Set();
+  while (left.length && kept.length < count) {
+    const value = (b) => matches(b.text).filter((k) => !seen.has(k)).length + matches(b.text).length * 0.3 - b.order * 0.15;
+    const next = kept.length || !lines.some((b) => b.order === 0) ? left.reduce((a, b) => (value(b) > value(a) ? b : a)) : left.find((b) => b.order === 0);
+    left.splice(left.indexOf(next), 1);
+    kept.push(next);
+    for (const k of matches(next.text)) seen.add(k);
+  }
+  return kept.sort((a, b) => a.order - b.order);
+}
+
+/** Skill rows that add a new keyword first, then the rest in their given order. */
+function coverSkills(rows, matches) {
+  const seen = new Set(), adds = [];
+  for (const k of rows) {
+    const found = matches(joinItems(k.items)).filter((w) => !seen.has(w));
+    if (found.length) adds.push(k);
+    for (const w of found) seen.add(w);
+  }
+  const chosen = [...adds, ...rows.filter((k) => !adds.includes(k))].slice(0, SHOW.skills);
+  return rows.filter((k) => chosen.includes(k));
+}
+
+/** "Name, Department, 2026: details" as "Name (2026)". */
+const awardName = (text) => {
+  const head = text.split(/:\s/)[0], parts = head.split(/,\s+/), when = parts.at(-1);
+  return parts.length > 1 && /(?:19|20)\d\d/.test(when) ? `${parts[0]} (${when})` : head;
+};
+
+/** Shape a full CV into a balanced two-page resume. Returns the lines it left out. */
+export function balance(cv, matches) {
+  const leftOut = [];
+  const drop = (text) => { leftOut.push(text); };
+  const keep = (list, kept, name) => { for (const x of list) if (!kept.includes(x)) drop(name(x)); return kept; };
+  const place = (s) => { const i = /teaching/i.test(s.title) ? ORDER.findIndex((r) => r.test('teaching')) : ORDER.findIndex((r) => r.test(s.title)); return i < 0 ? ORDER.length : i; };
+  for (const s of cv.sections) {
+    const t = s.title, teaching = /teaching/i.test(t);
+    const line = (e) => (b) => `${e.org}: ${b.text}`;
+    if (/interest|hobb/i.test(t)) s.items = keep(s.items, [], (b) => b.text);
+    if (s.kind === 'skills') {
+      s.skills = keep(s.skills, coverSkills(s.skills, matches), (k) => `${k.category}: ${joinItems(k.items)}`);
+      for (const k of s.skills) {
+        let room = SHOW.skillLength;
+        k.items = keep(k.items, k.items.filter((item, i) => (room -= item.length + 2) > 0 || i === 0), (item) => `${k.category}: ${item}`);
+      }
+    } else if (s.kind === 'experience' && !teaching) {
+      const roles = s.entries.slice(0, SHOW.roles);
+      s.entries = keep(s.entries, roles, (e) => [e.title, e.org].filter(Boolean).join(', '));
+      s.entries.forEach((e, i) => { e.bullets = keep(e.bullets, pick(e.bullets, i ? SHOW.otherRole : SHOW.mainRole, matches), line(e)); });
+    } else if (teaching) for (const e of s.entries) e.bullets = keep(e.bullets, e.bullets.slice(0, SHOW.teaching), line(e));
+    else if (s.kind === 'projects') {
+      const worth = (e) => new Set([e.org, e.title, ...e.bullets.map((b) => b.text)].flatMap(matches)).size + (e.bullets.length ? 0.5 : 0) - (/in development/i.test(`${e.org} ${e.title}`) ? 2 : 0);
+      const best = [...s.entries].sort((a, b) => worth(b) - worth(a)).slice(0, SHOW.projects);
+      s.entries = keep(s.entries, s.entries.filter((e) => best.includes(e)), (e) => e.org);
+      for (const e of s.entries) e.bullets = keep(e.bullets, pick(e.bullets, SHOW.projectLines, matches), line(e));
+    } else if (/presentation|talk/i.test(t)) s.items = keep(s.items, s.items.slice(0, SHOW.presentations), (b) => b.text);
+    else if (/leadership|service|volunteer/i.test(t)) s.items = keep(s.items, s.items.slice(0, SHOW.leadership), (b) => b.text);
+    else if (/development|policy|training|certif/i.test(t)) s.items = keep(s.items, pick(s.items, SHOW.development, matches), (b) => b.text);
+    else if (/award|honor/i.test(t) && s.items.length) s.items = [{ ...s.items[0], text: `${s.items.map((b) => awardName(b.text)).join('; ')}.` }];
+  }
+  for (const s of cv.sections) if (/leadership|service|volunteer|development|policy/i.test(s.title)) for (const b of s.items) {
+    // Long entries keep their first clause.
+    const first = b.text.split('; ')[0];
+    if (b.text.length > 200 && first.length > 40 && first !== b.text) { drop(b.text.slice(first.length + 2)); b.text = `${first}.`; }
+  }
+  for (const s of cv.sections) for (const e of s.kind === 'education' ? s.entries : []) for (const b of e.bullets) if (/\d$/.test(b.text)) b.text += '.';
+  const papers = cv.sections.find((s) => /publication/i.test(s.title) && s.items.length && !s.entries.length);
+  const talks = cv.sections.find((s) => /presentation|talk/i.test(s.title) && s !== papers && s.items.length && !s.entries.length);
+  if (papers && talks) {
+    papers.title = `${papers.title} & ${talks.title}`;
+    papers.items.push(...talks.items.map((b) => ({ ...b, order: b.order + papers.items.length })));
+    talks.items = [];
+  }
+  cv.sections = cv.sections.filter((s) => s.text || s.skills.length || s.entries.length || s.items.length)
+    .map((s, i) => [place(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , s]) => s);
+  return leftOut;
+}
+
 export function leastValuable(cv, matches) {
   const out = [];
   const add = (text, value, remove) => out.push({ text, value, remove });
@@ -117,9 +203,9 @@ export function leastValuable(cv, matches) {
   for (const s of cv.sections) {
     const t = s.title;
     const minor = /interest|hobb/i.test(t);
-    const base = minor ? -1 : /publication|patent/i.test(t) ? 4.5 : /presentation|talk/i.test(t) ? 2 : /award|honor/i.test(t) ? 1.6
-      : { experience: 1.6, projects: 2.2, education: 1.2 }[s.kind] ?? 0;
-    s.items.forEach((b) => add(b.text, base + (minor ? 0 : rank(b) * 0.6) - b.order * 0.3, () => s.items.splice(s.items.indexOf(b), 1)));
+    const base = minor ? -1 : /publication|patent/i.test(t) ? 4.5 : /presentation|talk/i.test(t) ? 2 : /award|honor/i.test(t) ? 1.6 : /leadership|service|volunteer/i.test(t) ? 1.8
+      : { experience: 1.6, projects: 2.2, education: 3.2 }[s.kind] ?? 0;
+    s.items.forEach((b) => add(b.text, base + (minor ? 0 : rank(b) * 0.6) - b.order * 0.3 + (!minor && s.items.length === 1 ? 2.5 : 0), () => s.items.splice(s.items.indexOf(b), 1)));
     for (const e of s.entries) for (const b of e.bullets) {
       if (s.kind === 'experience' && e.bullets.length === 1) continue;
       const value = e === current ? 4 + rank(b) - b.order * 0.15 : base + rank(b) * 0.7 - b.order * 0.4;
@@ -249,7 +335,7 @@ export function documentName(person, kind, { title, company, number }) {
 
 /** A CV, as trimmed for one job, back in the style of cv.md. */
 export function cvMarkdown(cv) {
-  const out = [`# ${cv.name}`, '', cv.contact.join(' | ')];
+  const out = [`# ${cv.name}`, '', ...(cv.headline ? [`**Headline:** ${cv.headline}`] : []), cv.contact.join(' | '), ...(cv.availability ? [`**Availability:** ${cv.availability}`] : [])];
   const list = (items) => items.map((b) => `- ${b.text}`);
   for (const s of cv.sections) {
     if (/^references?$/i.test(s.title) || !(s.text || s.skills.some((k) => k.items.length) || s.entries.length || s.items.length)) continue;
@@ -306,7 +392,7 @@ export function claimProblems(text, { own, posting, groups }) {
 /** The letter in the look of the resume. The text is plain paragraphs. */
 export function renderLetter(template, cv, { company, date, text }) {
   const head = template.slice(0, template.indexOf('\\begin{document}')).replace(/^%.*\r?\n/gm, '').replaceAll('{{NAME}}', esc(cv.name))
-    .replace('[10pt,', '[11pt,').replace('margin=0.7in', 'margin=1in').replace('- Resume}', '- Cover Letter}');
+    .replace('[10pt,', '[11pt,').replace(/\[top=[^\]]*\]\{geometry\}/, '[margin=1in]{geometry}').replace('\\pagestyle{fancy}', '\\pagestyle{empty}').replace('- Resume}', '- Cover Letter}');
   const paragraphs = text.trim().split(/\n\s*\n/).map((p) => esc(p.replace(/\s*\n\s*/g, ' ').trim())).filter(Boolean);
   // Named spaces: the fact check would read "9pt" beside a word as a claim.
   return `${head}\\newcommand{\\blockgap}{\\par\\vspace{12pt}}\n\\newcommand{\\paragraphgap}{\\par\\vspace{9pt}}\n\\begin{document}\n\n\\begin{center}\n  {\\LARGE\\bfseries ${esc(cv.name)}}\\par\\vspace{3pt}\n  ${cv.contact.map(contactTex).join(' | ')}\n\\end{center}\n\\blockgap\n\n`
@@ -333,7 +419,8 @@ const itemList = (bullets) => (bullets.length
 export function renderTex(template, cv) {
   const head = template.slice(0, template.indexOf('\\begin{document}')).replace(/^%.*\r?\n/gm, '').replaceAll('{{NAME}}', esc(cv.name));
   const body = ['\\begin{document}', '', '\\begin{center}', `  {\\LARGE\\bfseries ${esc(cv.name)}}\\par\\vspace{3pt}`,
-    `  ${cv.contact.map(contactTex).join(' | ')}`, '\\end{center}'];
+    ...(cv.headline ? [`  ${esc(cv.headline)}\\par\\vspace{2pt}`] : []), `  {\\small ${cv.contact.map(contactTex).join(' | ')}\\par}`,
+    ...(cv.availability ? [`  \\vspace{2pt}\\textit{${esc(cv.availability)}}\\par`] : []), '\\end{center}'];
   for (const s of cv.sections) {
     if (/^references?$/i.test(s.title)) continue;
     const part = [];
@@ -342,6 +429,7 @@ export function renderTex(template, cv) {
     for (const e of s.entries) {
       part.push(!e.title
         ? `\\resumeProjectHeading{${esc([e.org, e.location].filter(Boolean).join(', '))}}{${esc(e.dates)}}`
+        : s.kind === 'projects' ? `\\resumeSubheading{${esc(e.title)}}{${esc(e.dates)}}{${esc(e.org)}}{${esc(e.location)}}`   // project name first, tools below
         : `\\resumeSubheading{${esc(e.org)}}{${esc(e.dates)}}{${esc(e.title)}}{${esc(e.location)}}`, ...itemList(e.bullets));
     }
     part.push(...itemList(s.items));

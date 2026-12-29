@@ -19,7 +19,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PORT = int(os.environ.get("JOBFINDER_PORT", "4747"))
 ADDRESS = f"http://127.0.0.1:{PORT}"
-BUILD = 3
+BUILD = 4
+MAC = sys.platform == "darwin"
 
 
 def state():
@@ -76,17 +77,29 @@ class Window(QMainWindow):
             download.accept()
 
 
+def start_ollama():
+    """On a Mac, start the AI service when it is not running. Returns it, to stop it again later."""
+    program = os.environ.get("JOBFINDER_OLLAMA")
+    if not program or not os.path.exists(program):
+        return None
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2).close()
+        return None
+    except OSError:
+        return subprocess.Popen([program, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def start_server():
     """Start the server. It stops by itself when this program ends, because it watches the pipe."""
     node = shutil.which("node")
     if not node:
-        raise RuntimeError("Node.js was not found. Install it from nodejs.org, then open JobFinder again.")
-    logs = Path(os.environ.get("LOCALAPPDATA", str(HERE))) / "JobFinder"
+        raise RuntimeError("Node.js was not found. Run the JobFinder installer again.")
+    logs = Path.home() / "Library/Logs/JobFinder" if MAC else Path(os.environ.get("LOCALAPPDATA", str(HERE))) / "JobFinder"
     logs.mkdir(parents=True, exist_ok=True)
     log = open(logs / "server.log", "w", encoding="utf-8")
     server = subprocess.Popen(
         [node, str(HERE / "server.mjs"), "--port", str(PORT), "--until-stdin-closes"],
-        cwd=ROOT, stdin=subprocess.PIPE, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW,
+        cwd=ROOT, stdin=subprocess.PIPE, stdout=log, stderr=log, creationflags=0 if MAC else subprocess.CREATE_NO_WINDOW,
     )
     for _ in range(120):
         if state():
@@ -99,7 +112,8 @@ def start_server():
 
 def main():
     # Own taskbar entry and icon instead of Python's.
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JobFinder")
+    if not MAC:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JobFinder")
     app = QApplication(sys.argv)
     app.setApplicationName("JobFinder")
     app.setWindowIcon(QIcon(str(HERE / "jobfinder.ico")))
@@ -113,6 +127,7 @@ def main():
     except RuntimeError as error:
         QMessageBox.critical(None, "JobFinder", str(error))
         return 1
+    ollama = start_ollama()
     window = Window()
     window.show()
     code = app.exec()
@@ -122,6 +137,8 @@ def main():
             server.wait(10)
         except subprocess.TimeoutExpired:
             server.kill()
+    if ollama:
+        ollama.terminate()
     return code
 
 

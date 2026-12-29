@@ -116,13 +116,32 @@ function box(id, props, initial = '') {
 }
 function copyButton(getText) {
   const button = el('button', { onclick: async () => {
-    try { await navigator.clipboard.writeText(getText()); button.textContent = 'Copied'; } catch { button.textContent = 'Select the text and press Ctrl+C'; }
+    try { await navigator.clipboard.writeText(getText()); button.textContent = 'Copied'; } catch { button.textContent = 'Select the text and copy it'; }
     setTimeout(() => { button.textContent = 'Copy'; }, 2000);
   } }, 'Copy');
   return button;
 }
 const running = (job, ...kinds) => state.tasks.some((t) => t.jobId === job.id && kinds.includes(t.kind));
 const noAi = () => (!state.models?.length ? 'The local AI is not available: Ollama is not running or has no model.' : '');
+
+/** Use a PDF you made elsewhere. The app renames its copy and files it like its own. */
+function uploadRow(job, kind, working, applied) {
+  const now = kind === 'letter' ? job.letter : job.result, what = kind === 'letter' ? 'cover letter' : 'resume';
+  const pick = el('input', { type: 'file', accept: '.pdf,application/pdf', hidden: true, onchange: () => {
+    const file = pick.files[0];
+    pick.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { localError = 'That file is larger than 10 MB.'; render(); return; }
+    if (now && !confirm(applied ? `Replace the ${what} saved with this application? The old one is kept in its folder, under "replaced".` : `Use ${file.name} as the ${what} for this job? It replaces the one here.`)) return;
+    const reader = new FileReader();
+    reader.onerror = () => { localError = 'That file could not be opened.'; render(); };
+    reader.onload = () => act('upload', { id: job.id, kind, name: file.name, data: reader.result.split(',')[1] });
+    reader.readAsDataURL(file);
+  } });
+  return el('div', { class: 'row' }, pick, el('button', { disabled: working, onclick: () => pick.click() }, `Upload my own ${what} (PDF)`),
+    now?.uploaded && !applied ? el('button', { disabled: working, onclick: () => { if (confirm(`Take this uploaded ${what} off the job? Your original file is not touched.`)) act('removeupload', { id: job.id, kind }); } }, 'Remove upload') : null,
+    now?.uploaded ? el('small', { class: 'dim' }, `Uploaded: ${now.uploaded}`) : null);
+}
 
 function letterView(job, working, applied) {
   const l = job.letter, out = [];
@@ -132,14 +151,16 @@ function letterView(job, working, applied) {
     out.push(note, el('div', { class: 'row' }, el('button', { class: l ? '' : 'primary', disabled: working || !state.hasCv || !state.models?.length, onclick: () => {
       if (!l || confirm('Write a new letter? It replaces the text below.')) act('letter', { id: job.id, model: $('model').value, note: note.value });
     } }, l ? 'Write it again' : 'Write cover letter')));
-    out.push(el('p', { class: 'dim' }, noAi() || 'The local AI writes a draft from your CV and this posting. It takes a few minutes. You can also type your own below.'));
+    out.push(el('p', { class: 'dim' }, noAi() || 'The local AI writes a draft from your CV and this posting. It takes a few minutes. You can also type your own below, or upload a PDF.'));
   }
+  if (!job.deleted) out.push(uploadRow(job, 'letter', working, applied));
   if (l?.removed?.length) out.push(el('details', { open: true }, el('summary', {}, `${l.removed.length} AI sentence${l.removed.length > 1 ? 's' : ''} removed`), l.removed.map((x) => el('div', { class: 'change' }, el('p', {}, x.sentence), el('p', { class: 'dim' }, `Reason: ${x.problem}`)))));
   if (!applied && l?.doubts?.length) out.push(el('div', { class: 'mid' }, 'Check these sentences:', el('ul', {}, l.doubts.map((x) => el('li', {}, `${x.problem}: "${x.sentence}"`)))));
   if (!applied || l) {
-    const text = box(id, { class: 'tall', 'aria-label': 'Cover letter', readonly: applied, placeholder: 'Your cover letter' }, l?.text ?? '');
-    out.push(text, el('div', { class: 'row' }, applied ? null : el('button', { class: l ? 'primary' : '', disabled: working || !state.hasCv, onclick: () => act('letterpdf', { id: job.id, text: text.value }) }, 'Make PDF'), copyButton(() => text.value)));
-    if (!applied) out.push(el('p', { class: 'dim' }, 'Read and edit it before you send it. AI can still get things wrong.'));
+    const text = box(id, { class: 'tall', 'aria-label': 'Cover letter', readonly: applied || Boolean(l?.uploaded), placeholder: 'Your cover letter' }, l?.text ?? '');
+    out.push(text, el('div', { class: 'row' }, applied || l?.uploaded ? null : el('button', { class: l ? 'primary' : '', disabled: working || !state.hasCv, onclick: () => act('letterpdf', { id: job.id, text: text.value }) }, 'Make PDF'), copyButton(() => text.value)));
+    if (l?.uploaded) out.push(el('p', { class: 'dim' }, 'This is the text of your uploaded PDF.'));
+    else if (!applied) out.push(el('p', { class: 'dim' }, 'Read and edit it before you send it. AI can still get things wrong.'));
   } else out.push(el('p', { class: 'dim' }, 'No cover letter was made for this job.'));
   if (l?.pages) {
     if (l.pages > 1) out.push(el('p', { class: 'mid' }, `The letter is ${l.pages} pages. One page is better.`));
@@ -194,9 +215,10 @@ function detail(job, working) {
     label + ({ resume: r, letter: job.letter, questions: job.chat?.length }[key] ? ' ✓' : '')))));
   if (view === 'letter') return [...out, ...letterView(job, working, applied)];
   if (view === 'questions') return [...out, ...questionsView(job)];
-  if (view === 'resume' && !applied && !job.deleted) out.push(el('div', { class: 'row' }, el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => act('tailor', { id: job.id, model: $('rewordbox')?.checked ? $('model').value : '' }) }, r ? 'Make resume again' : 'Make resume'),
+  if (view === 'resume' && !applied && !job.deleted) out.push(el('div', { class: 'row' }, el('button', { class: r ? '' : 'primary', disabled: working || !state.hasCv, onclick: () => { if (!r?.uploaded || confirm('Make a new resume here? It replaces your uploaded one for this job.')) act('tailor', { id: job.id, model: $('rewordbox')?.checked ? $('model').value : '' }); } }, r ? 'Make resume again' : 'Make resume'),
     state.models?.length ? el('label', { style: 'margin:0' }, el('input', { id: 'rewordbox', type: 'checkbox', style: 'width:auto' }), ' Let the AI reword lines (slow, usually refused by the fact check)') : null));
-  if (view === 'resume' && !r) return [...out, el('p', { class: 'dim' }, applied ? 'No resume was made for this job.' : 'No resume yet. It picks and orders the lines of your CV for this job, on 2 pages at most.')];
+  if (view === 'resume' && !job.deleted) out.push(uploadRow(job, 'resume', working, applied));
+  if (view === 'resume' && !r) return [...out, el('p', { class: 'dim' }, applied ? 'No resume was made for this job.' : 'No resume yet. It picks and orders the lines of your CV for this job, on 2 pages at most. You can also upload one you made yourself.')];
   if (job.note) out.push(el('p', { class: 'mid' }, job.note));
   if (job.ai) out.push(el('p', {}, el('b', { class: FIT[job.ai.fit][1] }, `${FIT[job.ai.fit][0]}. `), job.ai.reason, el('br'), el('small', { class: 'dim' }, `Degree asked for, as the AI read it: ${job.ai.level}. Opinion of ${job.ai.model} on this PC; it can be wrong.`)));
   if (job.visa?.length) out.push(el('h3', {}, 'Work authorization: read before applying'), el('ul', {}, job.visa.map((t) => el('li', { class: 'mid' }, t))));

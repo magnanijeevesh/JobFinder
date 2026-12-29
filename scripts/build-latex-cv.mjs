@@ -13,7 +13,7 @@
  * never reach output/ (or OneDrive). On failure the log tail is printed.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,7 +58,13 @@ if (unsafe) die(`refusing to compile: ${unsafe[0]} is not allowed in a resume`);
 
 const cv = join(DATA_ROOT, 'cv.md');
 if (!existsSync(cv)) die(`cv.md not found at ${cv}. It is the only source of facts, so nothing can be checked without it.`);
-const gate = spawnSync(process.execPath, [join(ROOT, 'verify-cv-facts.mjs'), tex, '--source', cv], { cwd: ROOT, encoding: 'utf8' });
+// The gate reads the page as one line, so "8.14/10" above the heading "Projects" looks like
+// "10 projects". It gets a copy with ";" around each heading; every word is still checked.
+const gateDir = mkdtempSync(join(tmpdir(), 'latex-cv-gate-'));
+const gateCopy = join(gateDir, basename(tex));
+writeFileSync(gateCopy, readFileSync(tex, 'utf8').replace(/^[ \t]*\\section\{.*\}[ \t]*$/gm, (heading) => `; ${heading.trim()};`));
+const gate = spawnSync(process.execPath, [join(ROOT, 'verify-cv-facts.mjs'), gateCopy, '--source', cv], { cwd: ROOT, encoding: 'utf8' });
+rmSync(gateDir, { recursive: true, force: true });
 process.stdout.write(gate.stdout ?? '');
 process.stderr.write(gate.stderr ?? '');
 if (gate.status !== 0) die('fact gate blocked this resume. Remove or correct the claims above; do not work around the gate.');
